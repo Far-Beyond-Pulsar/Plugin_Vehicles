@@ -1,34 +1,204 @@
 # Vehicles
 
-`pulsar.vehicles`: cars, trucks and trailers on a physics body.
+`pulsar.vehicles` puts cars, trucks and trailers into a [Pulsar](https://github.com/Far-Beyond-Pulsar/Pulsar-Native)
+level. A vehicle is a physics body with tires, suspension, an engine, a gearbox and brakes simulated on top of it. It is
+described by three small JSON files, driven by a player, a script or an NPC, and tuned in two editors that test-drive the
+car after every change.
+
+![The example car on the road of the Vehicle Yard level, driven from the keyboard](docs/images/driving.png)
+
+*The `vehicle_yard` example level while playing. The car is built from plain boxes and cylinders: the plugin ships no
+meshes.*
+
+**State:** young. It drives, and the editors for wheels and engines work. It makes no sound, there is no editor for the
+`.vehicle` file, some tests fail, and most of it has only been exercised by its tests and the one example level. The full list is under
+[What does not work yet](#what-does-not-work-yet).
+
+## Running it
+
+There is no standalone program: the plugin is a library the engine loads. You run it in one of two ways, both from a
+checkout of Pulsar-Native with its submodules.
+
+### Play in the editor
+
+The editor needs the plugins, so build it with them linked in:
+
+```bash
+git clone --recursive https://github.com/Far-Beyond-Pulsar/Pulsar-Native
+cd Pulsar-Native
+just run-linked --project-path assets/examples/vehicle_yard
+```
+
+Press **Play in Editor**, then click the game view so it receives input. The first Play waits while the render pipeline
+is built; the car is already simulating during that wait, so leave the controls alone until the picture appears.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Accelerate | W, Up | right trigger |
+| Brake, and back up from standing | S, Down | left trigger |
+| Steer | A and D, Left and Right | left stick |
+| Handbrake | Space | bottom button |
+| Shift by hand | E up, Q down | shoulders |
+| Back on its wheels | R | top button |
+
+The level has a ramp with crates behind it straight ahead, sleepers and a kerb to the right, grass, sand and ice to the
+left, and a hill behind.
+
+![The example level in the editor viewport](docs/images/yard.png)
+
+### A packaged game
+
+This is the closest thing to a standalone version: `just package` cooks a project and builds it as its own executable.
+
+```bash
+just package assets/examples/vehicle_yard out/vehicle_yard
+```
+
+![The example level running as a packaged game](docs/images/packaged-game.png)
+
+It builds the whole game from source in the project's `target` folder, so expect a long first build and many gigabytes
+of disk. If the packager was built outside the checkout (a shared `CARGO_TARGET_DIR`), set `PULSAR_SDK` to the
+checkout; if `CARGO_TARGET_DIR` is set while it builds the game, the game is built there instead.
+
+The packaged game was built and run on Windows: it draws the level and the car drives. Keyboard and gamepad input were
+only tried in the editor, not in the packaged game.
 
 ## A car in a level
 
-1. Give an object a `VehicleComponent`; the body, mesh, sound source and player input it is built from come with it.
-2. Pick a `.vehicle` file as **Vehicle Asset**. Five are in `plugins/Vehicles/examples/`.
-3. Add a child object for each wheel, named as the file says (`Wheel_FL`, ...), or with a `VehicleWheelComponent`. Its mesh
-   turns about the car's left-right axis; give it no collider.
-4. To drive it, pick `plugins/Vehicles/input/mappings/IMC_Vehicle.inputmap` as **Mapping** of its Player Input: W, S, A, D or
-   the arrows, Space for the handbrake, E and Q to shift by hand, R to put it back on its wheels; on a gamepad the
-   triggers, the left stick, the bottom button, the shoulders and the top button.
+1. Give an object a `VehicleComponent`. The rigid body, mesh, audio source, player input it is built from come with it.
+2. Pick a `.vehicle` file as **Vehicle Asset**. Five come with the plugin, in `plugins/Vehicles/examples/`.
+3. Add a child object for each wheel, named as the file says (`Wheel_FL`, ...) or carrying a `VehicleWheelComponent`.
+   Its mesh turns about the car's left-right axis. Give it no collider. A skinned mesh can name bones instead.
+4. To drive it from the keyboard or a gamepad, set the **Mapping** of its Player Input to
+   `plugins/Vehicles/input/mappings/IMC_Vehicle.inputmap`.
 
-A script or an NPC drives with the same inputs (`set_drive`, `set_handbrake`, `shift_up`, ...), reads how it does and hears
-`gear_changed`, `wheel_landed`, `skid_started` and the others. A file saved while the game runs is driven at once. What is
-wrong with a vehicle is in the Problems panel, by the object's name. Vehicles make no sound yet.
+![The VehicleComponent in the inspector](docs/images/component-inspector.png)
 
-It is built on other plugins and requires them (`pulsar-plugin.toml`): physics moves the body and finds the ground, meshes
-draws the body and wheels, audio plays the engine and the tires, input reads the player. With one of them disabled, so is
-this one, and the Extensions window says which it needs.
+The component has the files it uses (with optional engine and wheel files that replace the vehicle's own), the driving
+inputs (throttle, brake, steer, handbrake, clutch, automatic, engine on) and, while playing, readouts: speed, engine
+speed, gear, wheels on the ground, and forward and sideways g. **Simulation Detail** set to Simple uses a cheaper contact
+for distant or unimportant vehicles.
+
+**Scripts** set the same inputs (`set_drive`, `set_throttle`, `set_steer`, `set_handbrake`, `shift_up`, `set_gear`,
+`set_engine_on`, `reset_upright`), read per-wheel slip, load, surface and contact point, and receive the events
+`gear_changed`, `engine_started`, `engine_stalled`, `wheel_landed`, `wheel_left_ground`, `skid_started` and
+`skid_ended`. While playing, the editor's **Events** list shows them:
+
+![The Events list during play, with gear changes and input actions](docs/images/play-events.png)
+
+A vehicle, wheel or engine file saved while the game runs is used at once. A missing file, component, wheel object or
+bone is reported in the Problems panel with the object's name. Saved games keep a vehicle's engine, gear and wheel state.
+
+## The editors
+
+Double-click a `.vwheel` or `.vengine` file. Both have undo, save and revert, and a strip along the bottom that drives a
+test car (the vehicle named at the top right) through five tests and describes the result in a sentence: **Corner**
+(25 m radius), **Jump** (a ramp at 60 km/h), **Brake** (from 100 km/h), **0 to 100** and **Hill** (35 %). Change a value
+and the current test runs again, showing before and after. A dot on a tab means that test has found a problem.
+
+### Wheel editor
+
+The tire's grip curves, cornering and drive/brake, with the peak and the sliding grip as handles to drag. In the
+cornering view, marks show where the front and rear tires sit in the corner test. Surfaces scale grip by the name of the
+physics material under the wheel.
+
+![Wheel editor: cornering grip, after raising it, with the corner test before and after](docs/images/wheel-cornering.png)
+
+**Size** shows the wheel in 3D, with a plain cylinder when the file names no mesh. Below it here is the jump test, with
+rear suspension travel against the bump stop.
+
+![Wheel editor: size view and the jump test](docs/images/wheel-size.png)
+
+### Engine editor
+
+**Torque** shows the torque and power curves, the red line and the shift points; drag the points, or paste a curve.
+
+![Engine editor: torque and power curves with the 0 to 100 test](docs/images/engine-torque.png)
+
+**Pull per gear** shows the force at the wheels in every gear against the drag on the flat and on a 35 % grade, and the
+top speed. Drag the end of a gear to change its ratio.
+
+![Engine editor: pull per gear with the braking test](docs/images/engine-gears.png)
+
+## The files
+
+All three are JSON with `"version": 1`. A file from a newer version is refused, fields the plugin does not know are kept
+when saving, and unusable values are repaired and reported. Files refer to each other by id, with a path as a hint.
+
+| File | Holds |
+|---|---|
+| `.vehicle` | Mass, centre of mass, collision shapes (box, sphere, capsule), axles (steering, drive, brake and handbrake share, suspension, anti-roll bar, differential), each wheel's mount and the object or bone that shows it, centre differential, steering (lock against speed, rate, Ackermann, counter-steer), brakes (torque, ABS, traction control, auto hold), drag and lift, seats, and which engine and wheels |
+| `.vwheel` | Radius, width, mass, contact shape (cylinder or ray), tire (grip, peak slip and angle, sliding grip, load sensitivity, relaxation, rolling resistance), per-surface factors, mesh |
+| `.vengine` | Combustion or electric, torque curve, engine braking, inertia, idle, red line, stall, clutch, gearbox (automatic, sequential or manual; ratios, reverse, efficiency, shift time and points), sound |
+
+A `.vehicle` with `"engine": null` is a trailer. Differentials are open, limited slip or locked.
+
+Examples in [`examples_assets/examples`](examples_assets/examples):
+
+- **Vehicles:** hatchback (front drive), sports car (rear drive), off-roader (four-wheel drive), six-wheel truck,
+  electric car.
+- **Wheels:** `road16`, `sport18`, `all_terrain17`, `low_rolling17`, `truck22`.
+- **Engines:** `small_petrol`, `sport_petrol`, `offroad_diesel`, `truck_diesel`, `electric_motor`.
+
+They name no meshes and no sounds. Units are SI unless a field says otherwise (RPM, degrees). +Y is up, a vehicle looks
+along -Z and +X is its right.
+
+There is no editor for `.vehicle`: edit the JSON.
+
+## What it builds on
+
+The plugin requires these plugins ([`pulsar-plugin.toml`](pulsar-plugin.toml)). With one disabled, so is this one, and
+the Extensions window says which is missing.
+
+| Plugin | What it does for vehicles |
+|---|---|
+| Physics | Moves the body, casts the wheel contacts, supplies the surface under each wheel. The vehicle is driven *inside* the physics steps, through `physics_api::drive` |
+| Meshes | Draws the body and the wheels |
+| Input | The player's actions (throttle, brake, steer, handbrake, shift, reset) and the mapping that ships with this plugin |
+| Audio | An audio source is added to the vehicle. **Nothing plays on it yet** |
+
+## Settings
+
+**Project Settings > Vehicles**: best wheel contact (cylinder or ray), simulation rate inside a physics step (240 to
+960 Hz, default 480), how many vehicles before they are stepped in parallel (default 8), the distance beyond which wheels
+are no longer turned on screen (default 200 m), and km/h or mph in the editors. Vehicles use the collision layer
+"Vehicle" if the project has a layer table with it, and the default layer otherwise.
+
+## Code
 
 | Crate | Path | What |
 |---|---|---|
-| `vehicles_sim` | `sim/` | Tires, suspension, driveline, assists, and a test bench. No engine crate |
-| `vehicles_assets` | `assets/` | The `.vwheel`, `.vengine` and `.vehicle` files, and the vehicle they make together. No engine crate |
-| `vehicles_component` | `component/` | The component, and the driver physics calls before each step (`physics_api::drive`) |
-| `vehicles_plugin` | `.` | The root crate: every registration |
+| `vehicles_sim` | `sim/` | Tires, suspension, driveline, assists and the test bench. No engine crate; a step allocates nothing and is deterministic |
+| `vehicles_assets` | `assets/` | The three file formats and the vehicle they make together. No engine crate. Also the input actions and mapping |
+| `vehicles_component` | `component/` | `VehicleComponent`, `VehicleWheelComponent`, events, and the driver physics calls before each step |
+| `vehicles_editor` | `editor/` | The wheel and engine editors |
+| `vehicles_plugin` | `.` | The root crate: every registration, settings, and the served `plugins/Vehicles/` folder |
+
+In Pulsar-Native:
 
 ```bash
-cargo test -p vehicles_sim -p vehicles_assets
-cargo test -p vehicles_component -p vehicles_plugin
-cargo test -p installed_plugins --test plugin_contracts vehicles
+cargo test -p vehicles_sim -p vehicles_assets -p vehicles_component -p vehicles_editor -p vehicles_plugin
+cargo test -p installed_plugins --test vehicles --test vehicles_bones --test vehicles_package
 ```
+
+## What does not work yet
+
+- **No sound.** The files have fields for engine, shift, skid and impact sounds, and the component gets an audio source,
+  but nothing is played.
+- **No `.vehicle` editor.** Only wheels and engines have editors.
+- **No art.** The examples have no meshes or sounds.
+- **No multiplayer support.** Nothing decides which machine drives a vehicle or replicates it.
+- **Lightly verified.** Both component types are marked `unverified` in [`ledger.toml`](ledger.toml). In a running
+  editor, the hatchback was driven from the keyboard with the throttle and the two editors above were opened and used.
+  Gamepad driving, the other four vehicles, bone wheels, trailers and saved games were not tried by hand.
+- **Three level tests fail** (`plugins/installed/tests/vehicles.rs`, first run on Windows, 2026-12-24; the other eleven
+  pass):
+  - parked cars do not go to sleep (100 of 100 still stepping after 6 s);
+  - with the brake held on a 15° slope the car creeps 16 cm in 10 s (the test allows 1 cm);
+  - a stop from 10 m/s in a level takes 8.3 m where the editors' test bench says 7.0 m.
+- **Small editor glitches.** Some number fields in the engine editor clip the first digit of four-digit values, and the
+  jump chart's last axis label can draw over the side panel.
+
+## License
+
+MPL 2.0, see [LICENSE](LICENSE).
