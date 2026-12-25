@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::{words, Document, Extra, Finding, Fixes, Reference, Repair, VERSION};
+use crate::document::{Document, Extra, Finding, Fixes, Reference, Repair, VERSION, words};
 
 words! {
     ShapeKind { Box = "box", Sphere = "sphere", Capsule = "capsule" }

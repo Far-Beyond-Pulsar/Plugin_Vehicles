@@ -8,8 +8,8 @@ use crate::contact::{self, Contact};
 use crate::coupling::Side;
 use crate::spec::{SpecError, VehicleSpec, WheelSpec};
 use crate::state::{
-    solid, usable, BodyMotion, Controls, EngineMode, Probe, ProbeHit, Step, StepOutput,
-    VehicleState, WheelImpulse, WheelReadout,
+    BodyMotion, Controls, EngineMode, Probe, ProbeHit, Step, StepOutput, VehicleState,
+    WheelImpulse, WheelReadout, solid, usable,
 };
 use crate::suspension::{self, Strut};
 use crate::tire::{self, Patch, TireForce};

@@ -1,9 +1,9 @@
 //! What is wrong with a vehicle, judged with the files it names.
 
 use crate::document::Document;
-use crate::document::{broken, Finding, Severity};
+use crate::document::{Finding, Severity, broken};
 use crate::engine::EngineFile;
-use crate::resolve::{body_shape, layout, resolve, static_masses, Files, Overrides, ResolveError};
+use crate::resolve::{Files, Overrides, ResolveError, body_shape, layout, resolve, static_masses};
 use crate::resolved::{BodyShape, BodyShapeKind};
 use crate::units::millimetres;
 use crate::vehicle::VehicleFile;

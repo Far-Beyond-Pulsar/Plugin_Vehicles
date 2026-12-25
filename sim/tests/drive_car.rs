@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use glam::Vec3;
-use vehicles_sim::bench::{run, Bench, Outcome, Test, Track};
+use vehicles_sim::bench::{Bench, Outcome, Test, Track, run};
 use vehicles_sim::engine::from_rpm;
 use vehicles_sim::spec::{Curve, VehicleSpec};
-use vehicles_sim::{sample, Controls, Selector, Step, SurfaceIndex, VehicleState};
+use vehicles_sim::{Controls, Selector, Step, SurfaceIndex, VehicleState, sample};
 
 const G: f32 = 9.81;
 
@@ -79,9 +79,11 @@ fn brake(spec: VehicleSpec, hz: f32) -> (f32, f32) {
     let speed = 80.0 / 3.6;
     let radius = spec.wheels[0].radius;
     let mut bench = bench(spec.clone(), Track::LEVEL);
-    assert!(bench
-        .vehicle()
-        .restore(&VehicleState::rolling(&spec, speed)));
+    assert!(
+        bench
+            .vehicle()
+            .restore(&VehicleState::rolling(&spec, speed))
+    );
     bench.linear = Vec3::NEG_Z * speed;
     let at = bench.position;
     let step = Step {

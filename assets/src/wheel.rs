@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::{broken, words, Document, Extra, Finding, Fixes, Reference, Repair, VERSION};
+use crate::document::{Document, Extra, Finding, Fixes, Reference, Repair, VERSION, broken, words};
 
 words! {
     /// How the ground under a wheel is found.

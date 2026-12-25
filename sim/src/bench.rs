@@ -442,11 +442,7 @@ impl Bench {
 }
 
 fn finite(v: Vec3) -> Vec3 {
-    if v.is_finite() {
-        v
-    } else {
-        Vec3::ZERO
-    }
+    if v.is_finite() { v } else { Vec3::ZERO }
 }
 
 fn driven_radius(spec: &VehicleSpec) -> f32 {
