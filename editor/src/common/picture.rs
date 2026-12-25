@@ -105,6 +105,24 @@ fn paint(
             let speed = |drive: &Drive, i: usize| drive.run.samples[i].readout.forward_speed * 3.6;
             over_time(drives, &speed, None, bounds, window, cx);
         }
+        Test::Drift => {
+            title(t!("Vehicles.Picture.Slide").to_string(), window, cx);
+            // The angle between where the vehicle points and where it goes.
+            let slide = |drive: &Drive, i: usize| {
+                let samples = &drive.run.samples;
+                let (now, was) = (samples[i], samples[i.saturating_sub(1)]);
+                let way = now.position - was.position;
+                if way.length() < 0.02 {
+                    return 0.0;
+                }
+                let ahead = now.rotation * glam::Vec3::NEG_Z;
+                let ahead = (ahead.x, ahead.z);
+                let cross = ahead.0 * way.z - ahead.1 * way.x;
+                let dot = ahead.0 * way.x + ahead.1 * way.z;
+                cross.atan2(dot).abs().to_degrees()
+            };
+            over_time(drives, &slide, None, bounds, window, cx);
+        }
         Test::Hill => {
             title(t!("Vehicles.Picture.Climb").to_string(), window, cx);
             let way = |drive: &Drive, i: usize| {

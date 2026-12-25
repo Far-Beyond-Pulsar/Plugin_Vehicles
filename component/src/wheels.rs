@@ -2,9 +2,9 @@
 //! vehicle for each, or a bone of its skinned mesh. The meshes plugin draws
 //! them.
 //!
-//! A wheel is as high as the last step left it, since the body it hangs on is
-//! too: physics does not smooth a body between steps. Its steering and spin
-//! are, or it would seem to turn in jerks.
+//! A wheel's height, steering and spin are taken between the last two steps,
+//! as physics shows a smoothed body between them, or it would seem to move in
+//! jerks.
 //!
 //! An object between the vehicle and a wheel's object is taken to stand still
 //! in the vehicle: where it is gets read once, when the vehicle starts.
@@ -314,7 +314,9 @@ impl Show {
                 let now = shown.pose(index);
                 let (steer, angle) = between(shown.before[index], now, shown.seconds, part);
                 let spec = &link.spec.wheels[index];
-                let up = spec.suspension.up * (now.compression - spec.suspension.droop);
+                let was = shown.before[index].compression;
+                let compression = was + (now.compression - was) * part.clamp(0.0, 1.0);
+                let up = spec.suspension.up * (compression - spec.suspension.droop);
                 let place = spec.mount + up;
                 let turn = Quat::from_rotation_y(-steer) * Quat::from_rotation_x(-angle);
                 match show {

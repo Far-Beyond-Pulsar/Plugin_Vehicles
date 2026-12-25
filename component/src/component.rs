@@ -76,6 +76,11 @@ pub struct VehicleComponent {
     pub wheel_asset: WheelFilePath,
     #[property(category = "Vehicle")]
     pub simulation_detail: SimulationDetail,
+    /// The body is shown between physics steps, so the vehicle and a camera
+    /// behind it move evenly at any frame rate. Taken up when the vehicle
+    /// starts.
+    #[property(category = "Vehicle")]
+    pub smooth_motion: bool,
 
     /// 0 to 1. With `automatic`, below 0 drives backwards: the vehicle brakes
     /// until it stands, then reverses.
@@ -143,6 +148,7 @@ impl Default for VehicleComponent {
             engine_asset: EngineFilePath::default(),
             wheel_asset: WheelFilePath::default(),
             simulation_detail: SimulationDetail::Full,
+            smooth_motion: true,
             throttle: 0.0,
             brake: 0.0,
             steer: 0.0,

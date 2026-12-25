@@ -89,11 +89,35 @@ for distant or unimportant vehicles.
 A vehicle, wheel or engine file saved while the game runs is used at once. A missing file, component, wheel object or
 bone is reported in the Problems panel with the object's name. Saved games keep a vehicle's engine, gear and wheel state.
 
+## Help for the driver
+
+All of it is off unless the `.vehicle` file asks for it:
+
+```json
+"assists": { "drift": 1.0, "grip_steering": 1.0, "speed_limit": 90 }
+```
+
+| Field | What it does |
+|---|---|
+| `drift` (0 to 1) | Reads that the driver wants to slide (the handbrake, then counter-steering with the throttle open) and helps to start and hold it: looser rear to begin with, more steering lock that follows where the front goes, and past about 40° more rear grip, less throttle to a rear-only drive and a damped turn |
+| `grip_steering` (0 to 1) | Keeps the steering angle to what the tires can hold at this speed on this ground, and a vehicle that would tip before it slides (a bus, a truck) below where it tips. Steering against a slide is not taken away |
+| `speed_limit` (km/h) | No throttle past this speed. It does not brake, so a descent can pass it |
+
+The **Drift** test in the editors measures the first two: the furthest slide, how long it is held, and whether the
+car spins.
+
+**Smooth Motion** (on the component, on by default) shows the body between physics steps, so the car and a camera
+behind it move evenly at frame rates other than the physics rate. It is shown up to one step late.
+
+**Project Settings > Vehicles > Debug > Draw Wheel Forces** draws, in the editor viewport while a level plays, each
+wheel's ray (green on the ground, red in the air), its contact, the load on it (blue) and the tire's force (magenta).
+A force as large as the vehicle's weight is 3 m long. Packaged games do not draw them.
+
 ## The editors
 
 Double-click a `.vwheel` or `.vengine` file. Both have undo, save and revert, and a strip along the bottom that drives a
-test car (the vehicle named at the top right) through five tests and describes the result in a sentence: **Corner**
-(25 m radius), **Jump** (a ramp at 60 km/h), **Brake** (from 100 km/h), **0 to 100** and **Hill** (35 %). Change a value
+test car (the vehicle named at the top right) through six tests and describes the result in a sentence: **Corner**
+(25 m radius), **Jump** (a ramp at 60 km/h), **Brake** (from 100 km/h), **0 to 100**, **Hill** (35 %) and **Drift** (a handbrake turn at 70 km/h, then holding the slide). Change a value
 and the current test runs again, showing before and after. A dot on a tab means that test has found a problem.
 
 ### Wheel editor

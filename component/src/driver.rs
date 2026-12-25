@@ -47,6 +47,19 @@ pub struct WheelPose {
     pub speed: f32,
 }
 
+/// One wheel's ray and forces in the last step, for the debug draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelLines {
+    /// The ray (or the way the wheel was swept), from its start to its end.
+    pub ray: [DVec3; 2],
+    /// Where it touches the ground.
+    pub contact: Option<DVec3>,
+    /// What holds the wheel up, newtons.
+    pub load: Vec3,
+    /// What the tire pushes with along the ground, newtons.
+    pub tire: Vec3,
+}
+
 /// What a vehicle's last step left for the game thread.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -63,6 +76,10 @@ pub struct Shown {
     pub contacts: Vec<Option<DVec3>>,
     /// By wheel, a step earlier.
     pub before: Vec<WheelPose>,
+    /// By wheel: what the last step looked for and pushed with, in the world.
+    pub lines: Vec<WheelLines>,
+    /// The vehicle's weight, newtons: what the drawn forces are measured by.
+    pub weight: f32,
     happened: Vec<Happening>,
 }
 
@@ -104,6 +121,8 @@ impl Link {
             wheels: vec![WheelReadout::default(); count],
             contacts: vec![None; count],
             before: vec![WheelPose::default(); count],
+            lines: vec![WheelLines::default(); count],
+            weight: 0.0,
             happened: Vec::with_capacity(MOST_HAPPENINGS),
         };
         for wheel in 0..count {
@@ -151,6 +170,8 @@ pub struct Driven {
     reach: f32,
     watch: Watch,
     hits: Vec<Option<ProbeHit>>,
+    /// By wheel: the ray looked along.
+    rays: Vec<[DVec3; 2]>,
     /// By wheel: whom it stands on.
     ground: Vec<Option<Entity>>,
     pushes: Vec<StepPush>,
@@ -170,6 +191,7 @@ impl Driven {
             reach: reach(vehicle.spec()),
             watch: Watch::new(count, state.engine.mode, state.gear.gear),
             hits: Vec::with_capacity(count),
+            rays: Vec::with_capacity(count),
             ground: Vec::with_capacity(count),
             // Each wheel pushes the body and the ground, and the air pushes too.
             pushes: Vec::with_capacity(count * 2 + 1),
@@ -200,9 +222,13 @@ impl Driven {
         };
         self.hits.clear();
         self.ground.clear();
+        self.rays.clear();
         let spec = self.vehicle.spec().clone();
         for probe in self.vehicle.probes(&motion) {
             let found = cast(scene, probe, body.center_of_mass, &filter);
+            let start = body.center_of_mass + probe.start.as_dvec3();
+            let end = start + (probe.direction * probe.length).as_dvec3();
+            self.rays.push([start, end]);
             self.ground.push(found.as_ref().and_then(|hit| hit.object));
             self.hits.push(found.map(|hit| {
                 let surface = spec.surfaces.index(hit.surface);
@@ -224,11 +250,11 @@ impl Driven {
             &self.ground,
             &mut self.pushes,
         );
-        self.show(&body, step.seconds);
+        self.show(&body, step.seconds, step.gravity.length());
     }
 
     /// Leave the step's outcome for the game thread.
-    fn show(&mut self, body: &BodyState, seconds: f32) {
+    fn show(&mut self, body: &BodyState, seconds: f32, gravity: f32) {
         let output = self.vehicle.output();
         let mut shown = self.link.shown.lock();
         let shown = &mut *shown;
@@ -244,6 +270,29 @@ impl Driven {
         {
             let touching = hit.filter(|_| wheel.on_ground);
             *contact = touching.map(|hit| body.center_of_mass + hit.point.as_dvec3());
+        }
+        shown.weight = body.mass * gravity;
+        for (index, lines) in shown.lines.iter_mut().enumerate() {
+            let contact = shown.contacts[index];
+            let normal = self
+                .hits
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|hit| hit.normal);
+            let load = normal.filter(|_| contact.is_some()).unwrap_or(Vec3::ZERO)
+                * shown.wheels[index].load;
+            let push = output.wheels[index].impulse / seconds.max(1.0e-6);
+            *lines = WheelLines {
+                ray: self.rays.get(index).copied().unwrap_or_default(),
+                contact,
+                load,
+                tire: if contact.is_some() {
+                    push - load
+                } else {
+                    Vec3::ZERO
+                },
+            };
         }
         let happened = &mut shown.happened;
         self.watch.step(output, seconds, |happening| {

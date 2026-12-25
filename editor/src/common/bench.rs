@@ -156,7 +156,7 @@ pub struct Bench {
     test: Test,
     shown: Option<Shown>,
     /// By [`Test::ALL`]: the vehicle as it is now does something no one wants.
-    warned: [bool; 5],
+    warned: [bool; Test::ALL.len()],
     /// Which values change a result, best first.
     tries: fn(&Drive) -> &'static [Try],
     /// The runs being made, and what stops them.
@@ -188,7 +188,7 @@ impl Bench {
                 _ => Test::Corner,
             },
             shown: None,
-            warned: [false; 5],
+            warned: [false; Test::ALL.len()],
             tries,
             running: None,
             waiting: false,

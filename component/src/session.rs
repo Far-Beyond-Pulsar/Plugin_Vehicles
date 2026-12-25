@@ -200,6 +200,7 @@ impl Fleet {
     fn frame(&mut self, world: &mut World, hub: &EventHub, seconds: f32, view: Option<DVec3>) {
         let settings = Settings::read(engine_state::settings::global_config());
         self.driver.set(&settings);
+        crate::debug::set(settings.debug_draw);
         self.settle(world);
         let mut cars = std::mem::take(&mut self.cars);
         for car in &mut cars {
@@ -351,6 +352,7 @@ impl Fleet {
         }
 
         balance(world, car.object, &loaded.vehicle);
+        smooth(world, car);
         let same_shapes = old.as_ref().is_some_and(|old| {
             let was = &old.loaded.vehicle;
             was.shapes == loaded.vehicle.shapes && was.layer == loaded.vehicle.layer
@@ -523,6 +525,15 @@ fn balance(world: &mut World, object: Entity, vehicle: &ResolvedVehicle) {
     let center = body.center_of_mass.to_array();
     bodies.center_of_mass.set(world, at, center);
     bodies.inertia.set(world, at, body.inertia.to_array());
+}
+
+/// Show the body between physics steps, if the vehicle asks for it.
+fn smooth(world: &mut World, car: &Car) {
+    let vehicle = world.get::<VehicleComponent>(car.instance);
+    let smooth = vehicle.is_none_or(|vehicle| vehicle.smooth_motion);
+    if let Some((bodies, body)) = body_of(world, car.object) {
+        bodies.smooth_motion.set(world, body, smooth);
+    }
 }
 
 /// The first body on `object`, and what is asked of it.

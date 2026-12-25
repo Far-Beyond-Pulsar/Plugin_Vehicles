@@ -36,11 +36,13 @@ Vehicles.Test.Jump: Jump
 Vehicles.Test.Brake: Brake
 Vehicles.Test.Launch: 0 to 100
 Vehicles.Test.Hill: Hill
+Vehicles.Test.Drift: Drift
 Vehicles.Course.Corner: "%{radius} m radius, getting faster"
 Vehicles.Course.Jump: "Over a ramp at %{speed} km/h"
 Vehicles.Course.Brake: "Full brakes from %{speed} km/h"
 Vehicles.Course.Launch: Full throttle from rest
 Vehicles.Course.Hill: Full throttle up a 35% grade
+Vehicles.Course.Drift: "Handbrake turn at %{speed} km/h, then hold the slide"
 Vehicles.Axle.Front: Front
 Vehicles.Axle.Rear: Rear
 Vehicles.Axle.Middle: "Axle %{number}"
@@ -76,6 +78,8 @@ Vehicles.Result.NeverReaches: "Does not reach 100. *%{speed} km/h* after %{secon
 Vehicles.Result.Climbs: "*Climbs it*: %{climbed} m in %{seconds} s."
 Vehicles.Result.NoClimb: "*Does not climb it.*"
 Vehicles.Result.Stalls: "*The engine stalls.*"
+Vehicles.Result.Spins: "*Spins* after sliding %{held} s."
+Vehicles.Result.Slides: "Slides *%{angle}°* and holds it %{held} s."
 Vehicles.Picture.Before: before
 Vehicles.Picture.Now: now
 Vehicles.Picture.Path: Path from above
@@ -84,6 +88,7 @@ Vehicles.Picture.BumpStop: bump stop
 Vehicles.Picture.Stop: "Stopping distance from %{speed} km/h"
 Vehicles.Picture.Speed: Speed, km/h
 Vehicles.Picture.Climb: Distance up the hill, m
+Vehicles.Picture.Slide: Slide angle
 Vehicles.Wheel.FileType: Wheel
 Vehicles.Wheel.Editor: Wheel Editor
 Vehicles.Wheel.ViewCornering: Cornering

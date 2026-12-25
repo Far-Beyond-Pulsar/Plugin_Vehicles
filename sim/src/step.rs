@@ -14,7 +14,7 @@ use crate::state::{
 use crate::suspension::{self, Strut};
 use crate::tire::{self, Patch, TireForce};
 use crate::wheel::{self, Torques};
-use crate::{aero, assist, brake, driveline, engine, gearbox, steer};
+use crate::{aero, assist, brake, drift, driveline, engine, gearbox, steer};
 
 /// Slower than this, m/s and rad/s, a vehicle nobody drives counts as
 /// standing.
@@ -139,16 +139,29 @@ impl Vehicle {
         }
         let controls = controls.tidy();
         let spec = self.spec.clone();
+        let help = drift::advance(&spec, body, &controls, step.seconds, &mut self.state.drift);
+        let ground = steer::Ground {
+            grip: if self.state.ground_grip > 0.0 {
+                self.state.ground_grip
+            } else {
+                1.0
+            },
+            gravity: step.gravity.length(),
+        };
         self.state.steer = steer::advance(
-            &spec.steering,
+            &spec,
             controls.steer,
             body,
             self.state.steer,
             step.seconds,
+            &help,
+            ground,
         );
         self.stand(&spec, step, body, hits);
-        let driven = self.roll(&spec, step, body, &controls);
+        self.feel(&spec);
+        let driven = self.roll(&spec, step, body, &controls, &help);
         self.output.air = aero::impulse(&spec.aero, spec.body.center_of_mass, body, step.seconds);
+        self.catch(body, step, &help);
         self.publish(&spec, step, body, &controls, driven);
         &self.output
     }
@@ -193,6 +206,39 @@ impl Vehicle {
         }
     }
 
+    /// The grip of what the wheels stand on, for the next step's steering.
+    fn feel(&mut self, spec: &VehicleSpec) {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for (contact, wheel) in self.contacts.iter().zip(&spec.wheels) {
+            let on = contact.and_then(|c| wheel.tire.surfaces.get(usize::from(c.surface.0)));
+            if let Some(surface) = on {
+                sum += surface.grip;
+                count += 1.0;
+            }
+        }
+        if count > 0.0 {
+            self.state.ground_grip = f32::max(sum / count, 0.01);
+        }
+    }
+
+    /// Damps the turn that would deepen a slide past holding.
+    fn catch(&mut self, body: &BodyMotion, step: &Step, help: &drift::Help) {
+        if help.damping <= 0.0 {
+            return;
+        }
+        let up = body.rotation * Vec3::Y;
+        let turning = body.angular.dot(up);
+        // Turning left with the tail going right, or the other way about.
+        if turning * self.state.drift.slide <= 0.0 {
+            return;
+        }
+        let give = up.dot(body.inverse_inertia * up);
+        if give > 1.0e-9 {
+            let share = (help.damping * step.seconds).min(1.0);
+            self.output.air.angular -= up * (turning * share / give);
+        }
+    }
+
     /// Driveline, brakes, tires and wheel speeds, in parts of a step.
     fn roll(
         &mut self,
@@ -200,14 +246,27 @@ impl Vehicle {
         step: &Step,
         body: &BodyMotion,
         controls: &Controls,
+        help: &drift::Help,
     ) -> driveline::Driven {
         let forward_speed = body.forward_speed();
+        let limited = controls.throttle * assist::limiter(spec.assists.speed_limit, forward_speed);
+        // Only a rear that alone is driven is kept from spinning the vehicle
+        // round: the front of a driven front axle pulls it out of the slide.
+        let rear_z = drift::rear_axle(spec).z;
+        let rear_driven = spec.wheels.iter().all(|wheel| {
+            spec.axles[wheel.axle].drive_share <= 0.0 || wheel.mount.z > rear_z - 0.05
+        });
+        let kept = if rear_driven { help.throttle } else { 1.0 };
+        let throttle = limited * kept;
         if let Some(drive) = &spec.drive {
             engine::switch(&drive.engine, controls.engine_on, &mut self.state.engine);
-            let driving = self.driving(spec, step, body, controls.throttle);
+            let driving = self.driving(spec, step, body, throttle);
             gearbox::advance(
                 drive,
-                controls,
+                &Controls {
+                    throttle,
+                    ..*controls
+                },
                 &driving,
                 step.seconds,
                 &mut self.state.gear,
@@ -230,6 +289,9 @@ impl Vehicle {
                     let tread = state.speed * wheel.radius;
                     tire::advance(&wheel.tire, patch, tread, seconds, &mut state.stretch)
                 });
+                if wheel.mount.z > rear_z - 0.05 {
+                    self.tires[index].force.y *= help.rear_grip;
+                }
             }
             if let Some(drive) = &spec.drive {
                 let left = if spec.assists.traction_control {
@@ -247,7 +309,7 @@ impl Vehicle {
                     &driveline::Drive {
                         spec,
                         drive,
-                        throttle: controls.throttle * left,
+                        throttle: throttle * left,
                         gear: &self.state.gear,
                         wheels: &self.sides,
                         seconds,

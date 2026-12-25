@@ -245,3 +245,16 @@ fn references_are_listed_for_a_cook() {
     engine.sound.as_mut().unwrap().sound_asset = "a.ogg".into();
     assert_eq!(engine.references(), [["a.ogg"]]);
 }
+
+#[test]
+fn the_assists_are_off_unless_the_file_asks() {
+    let read: vehicles_assets::VehicleFile = serde_json::from_str("{}").unwrap();
+    assert_eq!(read.assists, Default::default());
+    let mut read: vehicles_assets::VehicleFile = serde_json::from_str(
+        r#"{"assists": {"drift": 2.0, "grip_steering": 0.5, "speed_limit": 90}}"#,
+    )
+    .unwrap();
+    assert!(!read.repair().is_empty());
+    assert_eq!(read.assists.drift, 1.0);
+    assert_eq!(read.assists.speed_limit, 90.0);
+}

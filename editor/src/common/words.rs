@@ -20,6 +20,7 @@ pub fn name(test: Test) -> String {
         Test::Brake => t!("Vehicles.Test.Brake"),
         Test::Launch => t!("Vehicles.Test.Launch"),
         Test::Hill => t!("Vehicles.Test.Hill"),
+        Test::Drift => t!("Vehicles.Test.Drift"),
     }
     .to_string()
 }
@@ -38,6 +39,7 @@ pub fn course(test: Test) -> String {
         Test::Brake => t!("Vehicles.Course.Brake", speed = speed),
         Test::Launch => t!("Vehicles.Course.Launch"),
         Test::Hill => t!("Vehicles.Course.Hill"),
+        Test::Drift => t!("Vehicles.Course.Drift", speed = speed),
     }
     .to_string()
 }
@@ -181,6 +183,16 @@ pub fn sentence(drive: &Drive) -> Sentence {
             seconds = format!("{:.0}", Test::Launch.course().seconds)
         )
         .to_string(),
+        Outcome::Drift { angle, held, spun } => {
+            let angle = format!("{:.0}", angle.to_degrees());
+            let held = format!("{held:.1}");
+            if *spun {
+                t!("Vehicles.Result.Spins", held = held)
+            } else {
+                t!("Vehicles.Result.Slides", angle = angle, held = held)
+            }
+            .to_string()
+        }
         Outcome::Hill { climbed, stalled } => {
             let climbed_text = format!("{climbed:.0}");
             let seconds = format!("{:.0}", Test::Hill.course().seconds);
@@ -217,6 +229,7 @@ pub fn is_bad(outcome: &Outcome) -> bool {
                 || worst(locked, LOCKED).is_some_and(|(at, most)| at > 0 && most > front)
         }
         Outcome::Launch { .. } => false,
+        Outcome::Drift { spun, .. } => *spun,
         Outcome::Hill { climbed, stalled } => *stalled || *climbed < 0.0,
     }
 }

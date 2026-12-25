@@ -55,6 +55,7 @@ pub mod brake;
 pub mod contact;
 pub mod coupling;
 pub mod differential;
+pub mod drift;
 pub mod driveline;
 pub mod engine;
 pub mod gearbox;

@@ -1,4 +1,4 @@
-//! ABS, traction control and hold.
+//! ABS, traction control, hold and the road speed limiter.
 //!
 //! ABS is a slip controller with hysteresis on the pressure's rate of change,
 //! as a hydraulic modulator works; traction control takes throttle back in
@@ -80,6 +80,20 @@ pub fn traction(spec: &VehicleSpec, tires: &[TireForce]) -> f32 {
         }
     }
     (1.0 - excess).clamp(0.0, 1.0)
+}
+
+/// The speed, m/s, over which the limiter takes the pedal back.
+const LIMIT_BAND: f32 = 1.0;
+
+/// The share of the pedal a limit of `limit` m/s leaves at `speed` m/s,
+/// forwards or backwards; all of it without a limit (0). It settles just
+/// under the limit; downhill the vehicle can still pass it, the limiter does
+/// not brake.
+pub fn limiter(limit: f32, speed: f32) -> f32 {
+    if limit <= 0.0 || !speed.is_finite() {
+        return 1.0;
+    }
+    ((limit + 0.25 * LIMIT_BAND - speed.abs()) / LIMIT_BAND).clamp(0.0, 1.0)
 }
 
 /// Whether the vehicle holds its own brakes: it stands and nobody touches a

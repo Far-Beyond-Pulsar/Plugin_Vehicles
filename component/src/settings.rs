@@ -19,6 +19,9 @@ pub struct Settings {
     pub parallel_from: usize,
     /// Wheels farther from the view than this, metres, are not moved.
     pub wheel_distance: f32,
+    /// The editor viewport draws each wheel's ray, contact and forces while
+    /// a level plays.
+    pub debug_draw: bool,
 }
 
 impl Default for Settings {
@@ -28,6 +31,7 @@ impl Default for Settings {
             inner_rate: 480.0,
             parallel_from: 8,
             wheel_distance: 200.0,
+            debug_draw: false,
         }
     }
 }
@@ -48,6 +52,9 @@ impl Settings {
             inner_rate: int("inner_rate", defaults.inner_rate as i64) as f32,
             parallel_from: int("parallel_from", defaults.parallel_from as i64) as usize,
             wheel_distance: int("wheel_visual_distance", defaults.wheel_distance as i64) as f32,
+            debug_draw: get("debug_draw")
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(defaults.debug_draw),
         }
     }
 }
@@ -117,6 +124,17 @@ pub fn register(config: &'static ConfigManager) {
                 defaults.wheel_distance as i64,
                 (10, 5000),
             ),
+        )
+        .setting(
+            "debug_draw",
+            SchemaEntry::new(
+                "While a level plays, the editor viewport draws each wheel's ray, where it touches, \
+                 the load on it and the tire's force",
+                false,
+            )
+            .label("Draw Wheel Forces")
+            .page("Debug")
+            .field_type(FieldType::Checkbox),
         )
         .setting(
             "units",
