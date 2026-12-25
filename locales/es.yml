@@ -1,0 +1,11 @@
+# vehicles plugin translations - es
+
+# Property categories (keyed by the English text)
+"Driving": "Conducción"
+"Readouts": "Lecturas"
+"Vehicle": "Vehículo"
+
+# Settings text (keyed by the English text)
+"Simulation": "Simulación"
+"Vehicles": "Vehículos"
+"How cars, trucks and trailers are simulated": "Cómo se simulan coches, camiones y remolques"

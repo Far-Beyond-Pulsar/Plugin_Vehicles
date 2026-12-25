@@ -1,0 +1,11 @@
+# vehicles plugin translations - de
+
+# Property categories (keyed by the English text)
+"Driving": "Fahren"
+"Readouts": "Anzeigen"
+"Vehicle": "Fahrzeug"
+
+# Settings text (keyed by the English text)
+"Simulation": "Simulation"
+"Vehicles": "Fahrzeuge"
+"How cars, trucks and trailers are simulated": "Wie Autos, Lastwagen und Anhänger simuliert werden"
