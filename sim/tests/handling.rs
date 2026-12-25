@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use glam::{Quat, Vec2, Vec3};
-use vehicles_sim::bench::{run, Bench, Outcome, Test, Track};
+use vehicles_sim::bench::{Bench, Outcome, Test, Track, run};
 use vehicles_sim::spec::{ContactKind, VehicleSpec};
-use vehicles_sim::{sample, tire, Controls, Selector, Step, SurfaceIndex};
+use vehicles_sim::{Controls, Selector, Step, SurfaceIndex, sample, tire};
 
 const G: f32 = 9.81;
 
@@ -269,7 +269,9 @@ fn skid_pad_holds_about_one_g_and_less_when_tall() {
     let (plain, ripple) = fastest(&car());
     let (low, _) = fastest(&low);
     let (tall, _) = fastest(&tall);
-    println!("skid-pad 50 m: {plain:.2} g (ripple {ripple:.3}); load sensitive {low:.2} g, tall {tall:.2} g");
+    println!(
+        "skid-pad 50 m: {plain:.2} g (ripple {ripple:.3}); load sensitive {low:.2} g, tall {tall:.2} g"
+    );
     assert!((0.85..=1.02).contains(&plain), "{plain}");
     assert!(tall < low, "{tall} {low}");
 }

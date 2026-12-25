@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::document::{broken, words, Document, Extra, Finding, Fixes, Repair, VERSION};
+use crate::document::{Document, Extra, Finding, Fixes, Repair, VERSION, broken, words};
 
 words! {
     EngineKind { Combustion = "combustion", Electric = "electric" }

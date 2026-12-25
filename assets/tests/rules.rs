@@ -52,10 +52,11 @@ fn a_bad_value_is_found_and_resolving_copes() {
     one(&wheel.validate(), Error, "tire.slide", "cannot be used");
     let project = Project::default().with(ROAD, &wheel);
     let got = resolve(&hatch(), &project, &Overrides::default()).unwrap();
-    assert!(got
-        .repairs
-        .iter()
-        .any(|(path, r)| path == ROAD && r.at == "radius"));
+    assert!(
+        got.repairs
+            .iter()
+            .any(|(path, r)| path == ROAD && r.at == "radius")
+    );
     one(
         &validate_vehicle(&hatch(), &project),
         Error,

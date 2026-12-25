@@ -28,7 +28,7 @@ pub mod wheel;
 
 pub use document::{Document, Finding, LoadError, Reference, Repair, Severity, VERSION};
 pub use engine::EngineFile;
-pub use resolve::{resolve, Files, Overrides, ResolveError, Resolved};
+pub use resolve::{Files, Overrides, ResolveError, Resolved, resolve};
 pub use validate::validate_vehicle;
 pub use vehicle::VehicleFile;
 pub use wheel::WheelFile;
