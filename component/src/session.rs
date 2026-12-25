@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glam::{DQuat, DVec3, EulerRot, Vec3};
+use physics_api::body::RigidBody;
 use physics_api::drive::BodyDriverHere;
 use pulsar_events::EventHub;
 use pulsar_scene_model::attachments::{self, ComponentInstanceId, NewInstance};
@@ -332,10 +333,7 @@ impl Fleet {
                 return;
             }
         };
-        if instances_of(world, car.object, BODY_CLASS_NAME)
-            .next()
-            .is_none()
-        {
+        if body_of(world, car.object).is_none() {
             self.problems.no_component(&car.name, BODY_CLASS_NAME);
         }
         let Some(vehicle) = world.get::<VehicleComponent>(car.instance) else {
@@ -482,17 +480,16 @@ fn tell(world: &mut World, instance: Entity, readout: &Readout) {
 
 /// Switch the body of `car` off until its files are read.
 fn hold(world: &mut World, car: &Car) {
-    let Some(body) = instances_of(world, car.object, BODY_CLASS_NAME).next() else {
+    let Some((bodies, body)) = body_of(world, car.object) else {
         return;
     };
-    let on = property(world, body, BODY_CLASS_NAME, "enabled") == Some(json!(true));
-    if !on {
+    if bodies.enabled.get(world, body) != Some(&true) {
         return;
     }
     if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {
         vehicle.kept.saved.held = true;
     }
-    set(world, car.object, BODY_CLASS_NAME, "enabled", json!(false));
+    bodies.enabled.set(world, body, false);
 }
 
 fn release(world: &mut World, car: &Car) {
@@ -501,14 +498,15 @@ fn release(world: &mut World, car: &Car) {
         if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {
             vehicle.kept.saved.held = false;
         }
-        set(world, car.object, BODY_CLASS_NAME, "enabled", json!(true));
+        if let Some((bodies, body)) = body_of(world, car.object) {
+            bodies.enabled.set(world, body, true);
+        }
     }
 }
 
 fn forward_speed(world: &World, object: Entity) -> f32 {
-    let body = instances_of(world, object, BODY_CLASS_NAME).next();
-    let velocity = body.and_then(|body| property(world, body, BODY_CLASS_NAME, "linear_velocity"));
-    let velocity = velocity.and_then(|velocity| serde_json::from_value::<[f32; 3]>(velocity).ok());
+    let velocity = body_of(world, object)
+        .and_then(|(bodies, body)| bodies.linear_velocity.get(world, body).copied());
     let pose = world_transform_of(world, object);
     let ahead = pose.map_or(DVec3::NEG_Z, |pose| rotation(&pose) * DVec3::NEG_Z);
     velocity.map_or(0.0, |velocity| Vec3::from(velocity).dot(ahead.as_vec3()))
@@ -516,30 +514,22 @@ fn forward_speed(world: &World, object: Entity) -> f32 {
 
 /// Weigh the body as the vehicle's file says.
 fn balance(world: &mut World, object: Entity, vehicle: &ResolvedVehicle) {
+    let Some((bodies, at)) = body_of(world, object) else {
+        return;
+    };
     let body = &vehicle.spec.body;
+    bodies.mass.set(world, at, body.mass);
+    bodies.custom_center_of_mass.set(world, at, true);
     let center = body.center_of_mass.to_array();
-    set(world, object, BODY_CLASS_NAME, "mass", json!(body.mass));
-    set(
-        world,
-        object,
-        BODY_CLASS_NAME,
-        "custom_center_of_mass",
-        json!(true),
-    );
-    set(
-        world,
-        object,
-        BODY_CLASS_NAME,
-        "center_of_mass",
-        json!(center),
-    );
-    set(
-        world,
-        object,
-        BODY_CLASS_NAME,
-        "inertia",
-        json!(body.inertia.to_array()),
-    );
+    bodies.center_of_mass.set(world, at, center);
+    bodies.inertia.set(world, at, body.inertia.to_array());
+}
+
+/// The first body on `object`, and what is asked of it.
+fn body_of(world: &World, object: Entity) -> Option<(RigidBody, Entity)> {
+    let bodies = RigidBody::resolve()?;
+    let body = bodies.on(world, object)?;
+    Some((bodies, body))
 }
 
 /// Give `object` the file's colliders, in place of those `made` earlier,

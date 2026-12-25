@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use engine_class_derive::{engine_class, world_component};
 use glam::{DVec3, Vec3};
+use physics_api::body::RigidBody;
 use pulsar_reflection::Reflectable;
 use pulsar_scene_model::attachments::{self, ComponentInstanceId};
 use pulsar_scene_model::hierarchy_transform::{set_world_transform, world_transform_of};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::set_component_property;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vehicles_sim::{VehicleState, WheelReadout};
 
@@ -20,7 +20,7 @@ use crate::wish::Wish;
 /// The class name scripts and level files use.
 pub const VEHICLE_CLASS_NAME: &str = "VehicleComponent";
 pub const WHEEL_CLASS_NAME: &str = "VehicleWheelComponent";
-pub(crate) const BODY_CLASS_NAME: &str = "RigidBodyComponent";
+pub(crate) const BODY_CLASS_NAME: &str = RigidBody::CLASS;
 
 /// The classes a vehicle is built from, placed with it, each its own plugin's:
 /// the body physics moves, the mesh that shows it, the source its engine is
@@ -467,11 +467,11 @@ pub(crate) fn set_upright(world: &mut World, instance: Entity) -> Result<(), Str
     pose.position[1] += LIFT;
     pose.rotation = [0.0, heading, 0.0];
     set_world_transform(world, object, pose);
-    for velocity in ["linear_velocity", "angular_velocity"] {
-        let still = serde_json::json!([0.0, 0.0, 0.0]);
-        set_component_property(world, object, BODY_CLASS_NAME, 0, velocity, still)
-            .map_err(|error| error.to_string())?;
-    }
+    let bodies = RigidBody::resolve().ok_or("there is no physics here")?;
+    let body = bodies.on(world, object);
+    let body = body.ok_or_else(|| format!("the vehicle has no {BODY_CLASS_NAME}"))?;
+    bodies.linear_velocity.set(world, body, [0.0; 3]);
+    bodies.angular_velocity.set(world, body, [0.0; 3]);
     Ok(())
 }
 
