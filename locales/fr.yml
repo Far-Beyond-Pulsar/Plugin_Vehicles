@@ -1,0 +1,11 @@
+# vehicles plugin translations - fr
+
+# Property categories (keyed by the English text)
+"Driving": "Conduite"
+"Readouts": "Relevés"
+"Vehicle": "Véhicule"
+
+# Settings text (keyed by the English text)
+"Simulation": "Simulation"
+"Vehicles": "Véhicules"
+"How cars, trucks and trailers are simulated": "Comment les voitures, camions et remorques sont simulés"

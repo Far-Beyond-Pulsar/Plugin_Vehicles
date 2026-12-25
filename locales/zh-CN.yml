@@ -1,0 +1,11 @@
+# vehicles plugin translations - zh-CN
+
+# Property categories (keyed by the English text)
+"Driving": "驾驶"
+"Readouts": "读数"
+"Vehicle": "载具"
+
+# Settings text (keyed by the English text)
+"Simulation": "模拟"
+"Vehicles": "载具"
+"How cars, trucks and trailers are simulated": "汽车、卡车和挂车的模拟方式"

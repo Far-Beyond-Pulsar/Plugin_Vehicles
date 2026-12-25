@@ -1,0 +1,11 @@
+# vehicles plugin translations - ja
+
+# Property categories (keyed by the English text)
+"Driving": "運転"
+"Readouts": "読み取り値"
+"Vehicle": "車両"
+
+# Settings text (keyed by the English text)
+"Simulation": "シミュレーション"
+"Vehicles": "車両"
+"How cars, trucks and trailers are simulated": "乗用車、トラック、トレーラーのシミュレーション方法"
