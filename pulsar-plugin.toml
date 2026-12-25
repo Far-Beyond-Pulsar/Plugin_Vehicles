@@ -25,6 +25,8 @@ requires = [
     # The bones of a skeletal body, by name, read from its mesh and skeleton
     # files. A body with no skeleton needs none.
     { id = "pulsar.animation.api", optional = true },
+    { id = "pulsar.sky.classes", optional = true },
+    { id = "pulsar.lights.classes", optional = true },
 ]
 
 # The plugin's root crate (the package in this directory): the one place it
