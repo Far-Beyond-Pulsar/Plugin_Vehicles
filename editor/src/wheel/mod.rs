@@ -68,6 +68,7 @@ fn tries(drive: &Drive) -> &'static [Try] {
         Outcome::Corner { .. } => &[CORNERING],
         Outcome::Brake { .. } => &[DRIVING, SLIDE],
         Outcome::Launch { .. } | Outcome::Hill { .. } => &[DRIVING],
+        Outcome::Drift { .. } => &[CORNERING, SLIDE],
         Outcome::Jump { .. } => &[],
     }
 }

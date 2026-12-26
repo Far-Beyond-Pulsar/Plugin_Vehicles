@@ -514,7 +514,7 @@ fn absurd_input_stays_finite() {
 }
 
 #[test]
-fn the_five_tests() {
+fn every_bench_test() {
     let spec = Arc::new(car());
     let mut with_abs = car();
     with_abs.assists.abs = true;
@@ -569,6 +569,11 @@ fn the_five_tests() {
                     // 35 % grade and it barely gets up.
                     assert!(climbed > -0.1, "{climbed}");
                     assert!(!stalled);
+                }
+                Outcome::Drift { angle, held, spun } => {
+                    // Without the assist this car barely slides past its
+                    // handbrake turn.
+                    assert!(angle > 0.1 && held < 7.0, "{angle} {held} {spun}");
                 }
             }
         }

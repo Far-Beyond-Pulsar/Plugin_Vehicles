@@ -41,6 +41,8 @@ pub struct VehicleFile {
     pub center_differential: DifferentialData,
     pub steering: SteeringData,
     pub brakes: BrakeData,
+    #[serde(skip_serializing_if = "AssistData::is_off")]
+    pub assists: AssistData,
     pub aero: AeroData,
     pub seats: Vec<SeatData>,
     /// Played when the body hits something; empty: nothing.
@@ -67,6 +69,7 @@ impl Default for VehicleFile {
             center_differential: DifferentialData::default(),
             steering: SteeringData::default(),
             brakes: BrakeData::default(),
+            assists: AssistData::default(),
             aero: AeroData::default(),
             seats: Vec::new(),
             impact_asset: String::new(),
@@ -296,6 +299,29 @@ impl Default for BrakeData {
     }
 }
 
+/// Help for the driver and the speed limiter. Everything is off unless the
+/// file asks for it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AssistData {
+    /// Helps to start and hold a slide, 0 (off) to 1.
+    pub drift: f64,
+    /// Keeps the steering to what the tires hold and a tall vehicle on its
+    /// wheels, 0 (off) to 1.
+    pub grip_steering: f64,
+    /// Road speed limiter, km/h; 0: none.
+    pub speed_limit: f64,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl AssistData {
+    /// Nothing asked for: the block is left out of a saved file.
+    fn is_off(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AeroData {
@@ -446,6 +472,9 @@ impl VehicleFile {
         f.not_negative("brakes.max_torque", &mut self.brakes.max_torque);
         f.not_negative("brakes.handbrake_torque", &mut self.brakes.handbrake_torque);
         f.not_negative("aero.drag_area", &mut self.aero.drag_area);
+        f.share("assists.drift", &mut self.assists.drift);
+        f.share("assists.grip_steering", &mut self.assists.grip_steering);
+        f.not_negative("assists.speed_limit", &mut self.assists.speed_limit);
         for value in self.aero.lift_area.iter_mut().chain(&mut self.aero.center) {
             f.number("aero", value);
         }

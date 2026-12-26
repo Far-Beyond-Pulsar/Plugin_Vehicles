@@ -222,6 +222,13 @@ pub struct VehicleState {
     pub steer: f32,
     pub engine: EngineState,
     pub gear: GearState,
+    /// What the drift assist has read of the driver.
+    #[serde(default)]
+    pub drift: DriftState,
+    /// The grip factor of the surfaces under the wheels as of the last step
+    /// that touched any; 0: none yet.
+    #[serde(default)]
+    pub ground_grip: f32,
     /// As [`VehicleSpec::wheels`].
     pub wheels: Vec<WheelState>,
 }
@@ -256,6 +263,18 @@ pub struct GearState {
     pub engaged: f32,
 }
 
+/// What the drift assist has read of the driver ([`crate::drift`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DriftState {
+    /// How much the driver asks to slide, 0 to 1.
+    pub intent: f32,
+    /// How much the driver shows they hold the slide, 0 to 1.
+    pub control: f32,
+    /// The rear axle's slide angle a step ago, radians; positive with the
+    /// tail moving to the right.
+    pub slide: f32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WheelState {
     /// How fast it spins, rad/s; positive rolls forwards.
@@ -282,6 +301,8 @@ impl VehicleState {
             steer: 0.0,
             engine: EngineState::default(),
             gear: GearState::default(),
+            drift: DriftState::default(),
+            ground_grip: 0.0,
             wheels: wheels.collect(),
         }
     }
@@ -301,6 +322,7 @@ impl VehicleState {
         self.wheels.clear();
         self.wheels.extend_from_slice(&other.wheels);
         (self.steer, self.engine, self.gear) = (other.steer, other.engine, other.gear);
+        (self.drift, self.ground_grip) = (other.drift, other.ground_grip);
     }
 
     /// Whether it can be `spec`'s: as many wheels, a gear it has, nothing but
@@ -315,6 +337,10 @@ impl VehicleState {
             self.gear.shifting,
             self.gear.held,
             self.gear.engaged,
+            self.drift.intent,
+            self.drift.control,
+            self.drift.slide,
+            self.ground_grip,
         ];
         self.wheels.len() == spec.wheels.len()
             && (-(gears.0 as i32)..=gears.1 as i32).contains(&gear)

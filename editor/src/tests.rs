@@ -394,7 +394,7 @@ fn every_test_is_driven_in_a_narrow_pane(cx: &mut TestAppContext) {
     open.settle(cx);
     let pane = cx.debug_bounds("grip-chart").unwrap();
     assert!(pane.right() <= px(420.0), "nothing is cut off");
-    for test in ["test-1", "test-2", "test-3", "test-4"] {
+    for test in ["test-1", "test-2", "test-3", "test-4", "test-5"] {
         click(cx, test);
         open.settle(cx);
         assert!(!open.said(cx).1.is_empty());

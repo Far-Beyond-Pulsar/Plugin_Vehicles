@@ -564,6 +564,9 @@ pub fn resolve(
             abs: file.brakes.abs,
             traction_control: file.brakes.traction_control,
             auto_hold: file.brakes.auto_hold,
+            drift: file.assists.drift as f32,
+            grip_steering: file.assists.grip_steering as f32,
+            speed_limit: file.assists.speed_limit as f32 / 3.6,
         },
         aero: AeroSpec {
             drag_area: file.aero.drag_area as f32,

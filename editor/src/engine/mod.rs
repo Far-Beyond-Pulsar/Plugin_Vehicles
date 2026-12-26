@@ -56,7 +56,10 @@ fn tries(drive: &Drive) -> &'static [Try] {
     match drive.run.outcome {
         Outcome::Launch { .. } => &[FIRST, SHIFT],
         Outcome::Hill { .. } => &[FIRST],
-        Outcome::Corner { .. } | Outcome::Jump { .. } | Outcome::Brake { .. } => &[],
+        Outcome::Corner { .. }
+        | Outcome::Jump { .. }
+        | Outcome::Brake { .. }
+        | Outcome::Drift { .. } => &[],
     }
 }
 

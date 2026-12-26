@@ -10,7 +10,7 @@ description = "Vehicles (`pulsar.vehicles`): the plugin's root crate, the one pl
 # cargo build -p <this package> --release --features dll
 dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
 # The editor's registrations. A game links the root without it.
-editor = ["vehicles_component/editor", "dep:vehicles_editor", "dep:plugin_manager", "dep:rust-i18n"]
+editor = ["vehicles_component/editor", "dep:vehicles_editor", "dep:plugin_manager", "dep:rust-i18n", "dep:helio", "dep:pulsar_scenedb"]
 
 [dependencies]
 rust-i18n = { workspace = true, optional = true }
@@ -30,6 +30,9 @@ pulsar_world_registry = { workspace = true }
 # The editor's extension points, and the editors.
 plugin_manager = { workspace = true, optional = true }
 vehicles_editor = { workspace = true, optional = true }
+# The vertices of the debug lines, and the world they are read from.
+helio = { workspace = true, optional = true }
+pulsar_scenedb = { workspace = true, optional = true }
 
 [lints]
 workspace = true

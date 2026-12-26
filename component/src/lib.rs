@@ -19,6 +19,7 @@
 //! every wheel's load, slip and skid speed.
 
 pub mod component;
+pub mod debug;
 pub mod driver;
 pub mod events;
 pub mod files;

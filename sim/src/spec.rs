@@ -340,7 +340,7 @@ pub struct SteeringSpec {
 }
 
 /// Help the driver gets.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AssistSpec {
     /// Lets go of a brake whose wheel is about to lock.
     pub abs: bool,
@@ -348,6 +348,16 @@ pub struct AssistSpec {
     pub traction_control: bool,
     /// Holds the brakes while the vehicle stands and no pedal is pressed.
     pub auto_hold: bool,
+    /// Helps to start and to hold a slide ([`crate::drift`]), 0 (off) to 1.
+    #[serde(default)]
+    pub drift: f32,
+    /// Keeps the steering angle to what the tires can hold, and a tall
+    /// vehicle below where it tips ([`crate::steer`]), 0 (off) to 1.
+    #[serde(default)]
+    pub grip_steering: f32,
+    /// No throttle past this speed, m/s; 0: no limit.
+    #[serde(default)]
+    pub speed_limit: f32,
 }
 
 /// What the air does. It is always still.
@@ -562,6 +572,13 @@ impl VehicleSpec {
         )?;
         within("the steering's pivot", &[steering.pivot], -ANY, ANY)?;
 
+        within(
+            "the driving help",
+            &[self.assists.drift, self.assists.grip_steering],
+            0.0,
+            1.0,
+        )?;
+        within("the speed limit", &[self.assists.speed_limit], 0.0, ANY)?;
         within("the drag area", &[self.aero.drag_area], 0.0, ANY)?;
         within("the drag's place", &self.aero.center.to_array(), -ANY, ANY)?;
         for wing in &self.aero.downforce {

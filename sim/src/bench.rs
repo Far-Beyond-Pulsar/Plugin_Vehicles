@@ -1,7 +1,7 @@
 //! A vehicle alone on a test track, without an engine or a scene: for this
 //! crate's tests, and for what an editor says about a vehicle.
 //!
-//! [`Bench`] steps one; [`run`] drives one of the five [`Test`]s from start to
+//! [`Bench`] steps one; [`run`] drives one of the six [`Test`]s from start to
 //! end, and [`compare`] does it before and after a change.
 
 use std::f32::consts::{PI, TAU};
@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Quat, Vec2, Vec3};
 
+use crate::drift;
 use crate::gearbox;
 use crate::spec::{SpecError, SurfaceIndex, VehicleSpec};
 use crate::state::{
@@ -466,15 +467,19 @@ pub enum Test {
     Launch,
     /// Full throttle from rest on a steep climb.
     Hill,
+    /// Turn in, pull the handbrake, then hold the slide with the throttle and
+    /// the wheel: how far it slides, for how long, and whether it spins.
+    Drift,
 }
 
 impl Test {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Corner,
         Self::Jump,
         Self::Brake,
         Self::Launch,
         Self::Hill,
+        Self::Drift,
     ];
 
     /// How the test goes.
@@ -505,6 +510,7 @@ impl Test {
                 };
                 (climb, 0.0, Driver::Go, 7.0)
             }
+            Self::Drift => (Track::LEVEL, KMH_70, Driver::Slide, 7.0),
         };
         Course {
             track,
@@ -519,7 +525,18 @@ impl Test {
 const HILL_START: f32 = 0.8;
 
 const KMH_60: f32 = 60.0 / 3.6;
+const KMH_70: f32 = 70.0 / 3.6;
 const KMH_100: f32 = 100.0 / 3.6;
+
+/// When the drift test turns in, pulls the handbrake and lets it go, seconds.
+const FLICK: [f32; 2] = [0.4, 0.9];
+/// The slide the drift test's driver aims for, radians, and how far off it
+/// they use all the lock.
+const SLIDE_AIM: f32 = 0.45;
+const SLIDE_SPAN: f32 = 0.9;
+/// A slide counts as held from this angle, radians, above this speed, m/s.
+const SLIDE_HELD: f32 = 0.21;
+const SLIDE_SPEED: f32 = 3.0;
 
 /// A test as numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -545,6 +562,8 @@ pub enum Driver {
     Stop { after: f32 },
     /// Straight on, at full throttle.
     Go,
+    /// Into a slide to the right with the handbrake, then holding it.
+    Slide,
 }
 
 impl Driver {
@@ -584,6 +603,25 @@ impl Driver {
             Self::Hold => {
                 controls.throttle = hold(start);
                 straight
+            }
+            Self::Slide => {
+                let [turn, release] = FLICK;
+                if time < turn {
+                    controls.throttle = hold(start);
+                } else if time < release {
+                    controls.handbrake = 1.0;
+                    controls.steer = 1.0;
+                } else {
+                    controls.throttle = 1.0;
+                    // Into the bend while the slide is shallow, against it
+                    // once it is deeper than aimed for. A slide to the right
+                    // hand bend has the tail out to the left, which is
+                    // negative.
+                    let slide = drift::rear_slide(spec, &bench.body()).angle;
+                    let deep = (-slide - SLIDE_AIM) / SLIDE_SPAN;
+                    controls.steer = (-deep).clamp(-1.0, 1.0);
+                }
+                return controls;
             }
             Self::Stop { after } => {
                 if time < after {
@@ -692,6 +730,14 @@ pub enum Outcome {
         /// At the end, m/s.
         speed: f32,
     },
+    Drift {
+        /// The furthest the rear slid, radians.
+        angle: f32,
+        /// How long it kept sliding, seconds.
+        held: f32,
+        /// It turned round.
+        spun: bool,
+    },
     Hill {
         /// How far up it got, metres along the climb; negative: it rolled
         /// back.
@@ -754,6 +800,7 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
     let mut braking = 0.0;
     let mut locked = vec![0.0f32; axles];
     let mut reached = None;
+    let (mut slid, mut held, mut turned_round) = (0.0f32, 0.0f32, false);
     let mut before = bench.linear.length();
 
     for i in 0..steps {
@@ -774,6 +821,18 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
         let forward = bench.rotation * Vec3::NEG_Z;
 
         rolled |= up.y < 0.25;
+        if matches!(course.driver, Driver::Slide) && speed > SLIDE_SPEED {
+            let ahead = Vec2::new(forward.x, forward.z).normalize_or_zero();
+            let way = Vec2::new(bench.linear.x, bench.linear.z).normalize_or_zero();
+            turned_round |= ahead.dot(way) < 0.0;
+            if !turned_round {
+                let angle = drift::rear_slide(&spec, &bench.body()).angle.abs();
+                slid = slid.max(angle);
+                if angle >= SLIDE_HELD {
+                    held += dt;
+                }
+            }
+        }
         stalled |= readout.engine == EngineMode::Stalled;
         if speed > 3.0 && bench.linear.normalize_or_zero().dot(forward) < 0.0 {
             spun = true;
@@ -874,6 +933,11 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
             lifted,
         },
         Test::Jump => Outcome::Jump { air_time, bottomed },
+        Test::Drift => Outcome::Drift {
+            angle: slid,
+            held,
+            spun: turned_round,
+        },
         Test::Brake => {
             for share in &mut locked {
                 *share = (*share / f32::max(braking, dt)).min(1.0);
