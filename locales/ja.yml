@@ -9,3 +9,6 @@
 "Simulation": "シミュレーション"
 "Vehicles": "車両"
 "How cars, trucks and trailers are simulated": "乗用車、トラック、トレーラーのシミュレーション方法"
+"Debug": "デバッグ"
+"Draw Wheel Forces": "ホイールの力を描画"
+"While a level plays, the editor viewport draws each wheel's ray, where it touches, the load on it and the tire's force": "レベルの再生中、エディターのビューポートに各ホイールのレイ、接地点、荷重、タイヤの力を描画します"

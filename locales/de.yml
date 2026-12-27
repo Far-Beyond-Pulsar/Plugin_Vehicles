@@ -9,3 +9,6 @@
 "Simulation": "Simulation"
 "Vehicles": "Fahrzeuge"
 "How cars, trucks and trailers are simulated": "Wie Autos, Lastwagen und Anhänger simuliert werden"
+"Debug": "Debug"
+"Draw Wheel Forces": "Radkräfte zeichnen"
+"While a level plays, the editor viewport draws each wheel's ray, where it touches, the load on it and the tire's force": "Während ein Level läuft, zeichnet die Editoransicht für jedes Rad den Strahl, den Berührungspunkt, die Last und die Reifenkraft"

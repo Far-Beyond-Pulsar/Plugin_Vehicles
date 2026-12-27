@@ -9,3 +9,6 @@
 "Simulation": "模拟"
 "Vehicles": "载具"
 "How cars, trucks and trailers are simulated": "汽车、卡车和挂车的模拟方式"
+"Debug": "调试"
+"Draw Wheel Forces": "绘制车轮受力"
+"While a level plays, the editor viewport draws each wheel's ray, where it touches, the load on it and the tire's force": "关卡运行时，编辑器视口会绘制每个车轮的射线、接触点、所受载荷和轮胎力"
