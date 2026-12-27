@@ -9,3 +9,6 @@
 "Simulation": "Simulación"
 "Vehicles": "Vehículos"
 "How cars, trucks and trailers are simulated": "Cómo se simulan coches, camiones y remolques"
+"Debug": "Depuración"
+"Draw Wheel Forces": "Dibujar fuerzas de las ruedas"
+"While a level plays, the editor viewport draws each wheel's ray, where it touches, the load on it and the tire's force": "Mientras se juega un nivel, la vista del editor dibuja el rayo de cada rueda, dónde toca, la carga que soporta y la fuerza del neumático"
