@@ -235,9 +235,11 @@ impl Driven {
                 told(scene, &hit, body.center_of_mass, surface)
             }));
         }
+        // In a physics grid the pull is the grid's, turned as it is.
+        let gravity = scene.frame_gravity(self.object).unwrap_or(step.gravity);
         let step = vehicles_sim::Step {
             seconds: step.seconds,
-            gravity: step.gravity,
+            gravity,
             inner_rate,
         };
         let output = self.vehicle.step(&step, &motion, &controls, &self.hits);
