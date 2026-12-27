@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glam::{DQuat, DVec3, EulerRot, Vec3};
+use npcs_api::MoverHere;
 use physics_api::body::RigidBody;
 use physics_api::drive::BodyDriverHere;
 use pulsar_events::EventHub;
@@ -35,6 +36,7 @@ use crate::driver::{Driven, Link, VehicleDriver};
 use crate::events::{self, Happening};
 use crate::files::{self, Loaded, Order};
 use crate::input::Player;
+use crate::npc::NpcDriver;
 use crate::problems::Problems;
 use crate::settings::{self, Settings};
 use crate::wheels::{self, Show};
@@ -72,7 +74,10 @@ struct Running {
 /// Every vehicle of a session.
 pub struct Fleet {
     driver: Arc<VehicleDriver>,
-    /// The vehicle whose component carries the driver for physics to find.
+    /// What NPCs drive them by.
+    npcs: Arc<NpcDriver>,
+    /// The vehicle whose component carries the driver for physics to find, and
+    /// the mover for NPCs.
     home: Option<Entity>,
     cars: Vec<Car>,
     problems: Problems,
@@ -87,6 +92,7 @@ impl Fleet {
         problems.clear();
         Self {
             driver: Arc::default(),
+            npcs: Arc::default(),
             home: None,
             cars: Vec::new(),
             problems,
@@ -138,6 +144,9 @@ fn begin_play(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
         .cars
         .partition_point(|car| car.instance.bits() < instance.bits());
     fleet.cars.insert(at, car);
+    // From the start, or an NPC on it would walk it before it drives.
+    fleet.npcs.join(object, instance);
+    fleet.settle(world);
 }
 
 fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
@@ -153,6 +162,7 @@ fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
         return;
     };
     let car = fleet.cars.remove(at);
+    fleet.npcs.leave(car.instance);
     if let Some(running) = &car.running {
         fleet.driver.leave(running.link.clone());
         running.show.end(world);
@@ -166,7 +176,9 @@ fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
     release(world, &car);
     if fleet.home == Some(car.instance) {
         world.remove::<BodyDriverHere>(car.instance);
+        world.remove::<MoverHere>(car.instance);
         fleet.home = None;
+        fleet.settle(world);
     }
 }
 
@@ -221,6 +233,7 @@ impl Fleet {
         self.home = cars.find(|car| world.is_alive(*car));
         if let Some(home) = self.home {
             world.insert(home, BodyDriverHere(self.driver.clone()));
+            world.insert(home, MoverHere(self.npcs.clone()));
         }
     }
 

@@ -5,6 +5,9 @@ level. A vehicle is a physics body with tires, suspension, an engine, a gearbox 
 described by three small JSON files, driven by a player, a script or an NPC, and tuned in two editors that test-drive the
 car after every change.
 
+An NPC (`pulsar.npcs`) whose object is a vehicle drives it: its Move To, Follow and Patrol set the same throttle, brake
+and steering. It finds its way over the navmesh of its body type, or goes straight (**Mover Path** on its Nav Agent).
+
 ![The example car on the road of the Vehicle Yard level, driven from the keyboard](docs/images/driving.png)
 
 *The `vehicle_yard` example level while playing. The car is built from plain boxes and cylinders: the plugin ships no

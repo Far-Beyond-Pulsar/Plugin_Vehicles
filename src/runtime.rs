@@ -17,7 +17,7 @@ use vehicles_component::{
 
 /// Vehicles hear this frame's player and scripts, and physics steps them.
 const DRIVE: System = System::new("pulsar.vehicles.drive", session::drive)
-    .after(&["pulsar.input.devices", COMPONENTS])
+    .after(&["pulsar.input.devices", COMPONENTS, "pulsar.npcs.agents"])
     .before(&["pulsar.physics.step"]);
 
 /// A file's own id and what it names, for the cook.

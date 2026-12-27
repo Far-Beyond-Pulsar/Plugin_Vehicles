@@ -7,6 +7,7 @@
 //!   ([`files`]), hands over the pedals ([`wish`]) and shows what came out
 //!   (wheels: [`wheels`], happenings: [`events`]).
 //! - [`input`]: the player's actions.
+//! - `npc`: NPCs that drive (`npcs_api`), by [`autopilot`].
 //! - [`problems`]: what the Problems panel says; [`settings`]: the project's.
 //!
 //! Bodies, colliders and rays are physics' (`physics_api`), meshes the meshes
@@ -18,12 +19,14 @@
 //! frame: [`driver::Shown`] has the engine's speed and open throttle, and
 //! every wheel's load, slip and skid speed.
 
+pub mod autopilot;
 pub mod component;
 pub mod debug;
 pub mod driver;
 pub mod events;
 pub mod files;
 pub mod input;
+mod npc;
 pub mod problems;
 pub mod session;
 pub mod settings;
