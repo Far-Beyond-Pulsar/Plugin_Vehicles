@@ -27,6 +27,8 @@ requires = [
     { id = "pulsar.animation.api", optional = true },
     { id = "pulsar.sky.classes", optional = true },
     { id = "pulsar.lights.classes", optional = true },
+    # NPCs that drive; without it nobody asks.
+    { id = "pulsar.npcs.movement", optional = true },
 ]
 
 # The plugin's root crate (the package in this directory): the one place it

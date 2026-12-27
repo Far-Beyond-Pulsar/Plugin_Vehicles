@@ -104,6 +104,10 @@ pub struct VehicleComponent {
     /// with `automatic` also by the throttle.
     #[property(category = "Driving")]
     pub engine_on: bool,
+    /// An NPC that stops driving it leaves the handbrake on. Off, it only
+    /// brakes to a stand, and may roll away on a slope.
+    #[property(category = "Driving")]
+    pub parks_for_npcs: bool,
 
     /// m/s, whichever way it moves. Like all readouts, kept current in play;
     /// writing it does nothing.
@@ -156,6 +160,7 @@ impl Default for VehicleComponent {
             clutch: 0.0,
             automatic: true,
             engine_on: true,
+            parks_for_npcs: true,
             speed: 0.0,
             forward_speed: 0.0,
             rpm: 0.0,
