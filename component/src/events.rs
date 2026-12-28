@@ -186,6 +186,13 @@ impl Watch {
         }
     }
 
+    /// Go on where `old` stops, when its vehicle had the same wheels.
+    pub fn follow(&mut self, old: Self) {
+        if old.wheels.len() == self.wheels.len() {
+            *self = old;
+        }
+    }
+
     pub fn step(&mut self, output: &StepOutput, seconds: f32, mut tell: impl FnMut(Happening)) {
         let readout = &output.readout;
         // Told when the gear is in, not when the lever moves.

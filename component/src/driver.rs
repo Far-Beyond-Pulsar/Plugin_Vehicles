@@ -200,6 +200,12 @@ impl Driven {
         }
     }
 
+    /// Go on telling what happens where `old` stops.
+    fn follow(&mut self, old: Driven) {
+        self.watch.follow(old.watch);
+        old.link.happened(&mut self.link.shown.lock().happened);
+    }
+
     fn step(&mut self, step: &Step, inner_rate: f32, scene: &dyn StepScene) {
         self.pushes.clear();
         self.moving = false;
@@ -237,6 +243,7 @@ impl Driven {
         }
         // In a physics grid the pull is the grid's, turned as it is.
         let gravity = scene.frame_gravity(self.object).unwrap_or(step.gravity);
+        let weight = body.mass * gravity.length();
         let step = vehicles_sim::Step {
             seconds: step.seconds,
             gravity,
@@ -252,11 +259,11 @@ impl Driven {
             &self.ground,
             &mut self.pushes,
         );
-        self.show(&body, step.seconds, step.gravity.length());
+        self.show(&body, step.seconds, weight);
     }
 
     /// Leave the step's outcome for the game thread.
-    fn show(&mut self, body: &BodyState, seconds: f32, gravity: f32) {
+    fn show(&mut self, body: &BodyState, seconds: f32, weight: f32) {
         let output = self.vehicle.output();
         let mut shown = self.link.shown.lock();
         let shown = &mut *shown;
@@ -273,7 +280,7 @@ impl Driven {
             let touching = hit.filter(|_| wheel.on_ground);
             *contact = touching.map(|hit| body.center_of_mass + hit.point.as_dvec3());
         }
-        shown.weight = body.mass * gravity;
+        shown.weight = weight;
         for (index, lines) in shown.lines.iter_mut().enumerate() {
             let contact = shown.contacts[index];
             let normal = self
@@ -391,7 +398,16 @@ fn push(
 /// A vehicle that comes or goes.
 enum Change {
     Join(Box<Driven>),
+    /// In the place of the one behind the link.
+    Replace(Arc<Link>, Box<Driven>),
     Leave(Arc<Link>),
+}
+
+/// Put `driven` in its place by object.
+fn join(vehicles: &mut Vec<Driven>, driven: Driven) {
+    let after = driven.object.bits();
+    let at = vehicles.partition_point(|other| other.object.bits() <= after);
+    vehicles.insert(at, driven);
 }
 
 /// Every vehicle of a session, for physics to call.
@@ -410,6 +426,14 @@ impl VehicleDriver {
     /// Drive `vehicle` from the next frame on.
     pub fn join(&self, vehicle: Driven) {
         self.changes.lock().push(Change::Join(Box::new(vehicle)));
+    }
+
+    /// Drive `vehicle` in the place of the one behind `old`: what happened to
+    /// that and was not told yet, and what goes on (a wheel in the air, a
+    /// skid), is the new one's.
+    pub fn replace(&self, old: Arc<Link>, vehicle: Driven) {
+        let vehicle = Box::new(vehicle);
+        self.changes.lock().push(Change::Replace(old, vehicle));
     }
 
     /// Let go of the vehicle behind `link`.
@@ -434,10 +458,13 @@ impl BodyDriver for VehicleDriver {
         let mut vehicles = self.vehicles.lock();
         for change in self.changes.lock().drain(..) {
             match change {
-                Change::Join(driven) => {
-                    let after = driven.object.bits();
-                    let at = vehicles.partition_point(|other| other.object.bits() <= after);
-                    vehicles.insert(at, *driven);
+                Change::Join(driven) => join(&mut vehicles, *driven),
+                Change::Replace(link, mut driven) => {
+                    let old = vehicles.iter().position(|d| Arc::ptr_eq(&d.link, &link));
+                    if let Some(old) = old {
+                        driven.follow(vehicles.remove(old));
+                    }
+                    join(&mut vehicles, *driven);
                 }
                 Change::Leave(link) => vehicles.retain(|d| !Arc::ptr_eq(&d.link, &link)),
             }
@@ -538,6 +565,14 @@ mod tests {
         fn sweep(&self, shape: &Placed, _: Vec3, _: f32, _: &Filter) -> Option<Hit> {
             *self.swept.lock() = Some(*shape);
             None
+        }
+    }
+
+    fn step(index: u64) -> Step {
+        Step {
+            index,
+            seconds: 1.0 / 60.0,
+            gravity: Vec3::Y * -9.81,
         }
     }
 
@@ -648,12 +683,7 @@ mod tests {
         let lowest = spec.wheels[0].mount.length() + spec.wheels[0].radius;
         assert!(members[0].reach > lowest, "{members:?}");
 
-        let step = Step {
-            index: 0,
-            seconds: 1.0 / 60.0,
-            gravity: Vec3::Y * -9.81,
-        };
-        driver.step(&step, &scene, &mut Vec::new());
+        driver.step(&step(0), &scene, &mut Vec::new());
         let vehicles = driver.vehicles.lock();
         let hits = &vehicles[0].hits;
         assert_eq!(hits.len(), 4);
@@ -666,6 +696,48 @@ mod tests {
         members.clear();
         driver.members(&mut members);
         assert_eq!(members, []);
+    }
+
+    #[test]
+    fn one_that_is_replaced_in_the_air_tells_that_it_landed() {
+        let mut scene = raft();
+        let driver = VehicleDriver::default();
+        let car = || {
+            let spec = std::sync::Arc::new(vehicles_sim::sample::hatchback());
+            Driven::new(scene.car, Vehicle::new(spec).unwrap())
+        };
+        let [first, second] = [car(), car()];
+        let [before, after] = [&first, &second].map(|car| car.link.clone());
+        driver.join(first);
+        driver.members(&mut Vec::new());
+        // On the raft, then well above it.
+        for (below, steps) in [(0.4, 5), (50.0, 20)] {
+            scene.below = below;
+            for index in 0..steps {
+                driver.step(&step(index), &scene, &mut Vec::new());
+            }
+        }
+        driver.replace(before.clone(), second);
+        driver.members(&mut Vec::new());
+        assert_eq!(driver.vehicles.lock().len(), 1);
+        scene.below = 0.4;
+        driver.step(&step(0), &scene, &mut Vec::new());
+
+        let mut told = Vec::new();
+        before.happened(&mut told);
+        assert_eq!(told, [], "the new one tells it");
+        after.happened(&mut told);
+        for wheel in 0..4 {
+            let left = |told: &Happening| *told == Happening::LeftGround(wheel);
+            let landed =
+                |told: &Happening| matches!(told, Happening::Landed(at, _) if *at == wheel);
+            assert_eq!(told.iter().filter(|told| left(told)).count(), 1, "{told:?}");
+            assert_eq!(
+                told.iter().filter(|told| landed(told)).count(),
+                1,
+                "{told:?}"
+            );
+        }
     }
 
     #[test]
@@ -696,12 +768,7 @@ mod tests {
             driver.members(&mut Vec::new());
             let mut all = Vec::new();
             for index in 0..30 {
-                let step = Step {
-                    index,
-                    seconds: 1.0 / 60.0,
-                    gravity: Vec3::Y * -9.81,
-                };
-                driver.step(&step, &scene, &mut all);
+                driver.step(&step(index), &scene, &mut all);
             }
             all
         };
