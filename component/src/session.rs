@@ -338,6 +338,14 @@ impl Fleet {
             self.problems
                 .about(&car.name, &finding.at, &finding.what, &finding.fix);
         }
+        if body_of(world, car.object).is_none() {
+            self.problems.no_component(&car.name, BODY_CLASS_NAME);
+        }
+        // A change to another vehicle's files has every one look again.
+        let same = |running: &Running| Arc::ptr_eq(&running.loaded, &loaded);
+        if car.running.as_ref().is_some_and(same) {
+            return;
+        }
         let spec = loaded.vehicle.spec.clone();
         let mut simulated = match Vehicle::new(spec.clone()) {
             Ok(simulated) => simulated,
@@ -347,9 +355,6 @@ impl Fleet {
                 return;
             }
         };
-        if body_of(world, car.object).is_none() {
-            self.problems.no_component(&car.name, BODY_CLASS_NAME);
-        }
         let Some(vehicle) = world.get::<VehicleComponent>(car.instance) else {
             return;
         };
@@ -403,10 +408,11 @@ impl Fleet {
         let link = driven.link.clone();
         link.ask(wish);
         if let Some(old) = old {
-            self.driver.leave(old.link);
+            self.driver.replace(old.link, driven);
             show.follow(old.show, world);
+        } else {
+            self.driver.join(driven);
         }
-        self.driver.join(driven);
         if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {
             vehicle.kept.saved = saved;
             vehicle.kept.live = Some(link.clone());
