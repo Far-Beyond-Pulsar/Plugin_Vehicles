@@ -25,8 +25,8 @@ use rayon::prelude::*;
 use vehicles_sim::spec::WheelSpec;
 use vehicles_sim::state::WheelImpulse;
 use vehicles_sim::{
-    BodyMotion, Probe, ProbeHit, ProbeShape, Readout, StepOutput, SurfaceIndex, Vehicle,
-    VehicleSpec, VehicleState, WheelReadout,
+    BodyMotion, Probe, ProbeHit, ProbeShape, Readout, SoftGround, StepOutput, SurfaceIndex,
+    Vehicle, VehicleSpec, VehicleState, WheelReadout,
 };
 
 use crate::events::{Happening, Watch};
@@ -65,6 +65,9 @@ pub struct WheelLines {
 /// A tire's tread presses on the ground with this, about, N/m²: what it is
 /// blown up to.
 const TIRE_PRESSURE: f32 = 220_000.0;
+
+/// Slower than this, m/s, a wheel counts as about to set off ahead.
+const ROLLS_ON: f32 = 0.3;
 
 /// How one wheel rolled over the ground since the game thread last asked.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -300,7 +303,8 @@ impl Driven {
             self.ground.push(found.as_ref().and_then(|hit| hit.object));
             self.hits.push(found.map(|hit| {
                 let surface = spec.surfaces.index(hit.surface);
-                told(scene, &hit, body.center_of_mass, surface)
+                let told = told(scene, &hit, body.center_of_mass, surface);
+                wade(scene, &spec, self.hits.len(), &body, &hit, told)
             }));
         }
         // In a physics grid the pull is the grid's, turned as it is.
@@ -449,6 +453,46 @@ fn told(scene: &dyn StepScene, hit: &Hit, center: DVec3, surface: SurfaceIndex) 
             let place = (hit.point - ground.center_of_mass).as_vec3();
             motion(&ground).inverse_mass_at(place, hit.normal)
         }),
+        soft: None,
+    }
+}
+
+/// `told` with the snow, mud or sand that wheel `index` is about to roll
+/// through, if any lies there.
+fn wade(
+    scene: &dyn StepScene,
+    spec: &VehicleSpec,
+    index: usize,
+    body: &BodyState,
+    hit: &Hit,
+    told: ProbeHit,
+) -> ProbeHit {
+    let wheel = &spec.wheels[index];
+    // Not under it: there it has pressed it down already.
+    let goes = body.velocity_at(hit.point) - told.ground_velocity;
+    let goes = goes.reject_from_normalized(hit.normal);
+    let way = if goes.length() > ROLLS_ON {
+        goes.normalize()
+    } else {
+        body.rotation * Vec3::NEG_Z
+    };
+    let ahead = hit.point + (way * wheel.radius).as_dvec3();
+    let Some(soft) = scene.soft(ahead, TIRE_PRESSURE) else {
+        return told;
+    };
+    if soft.depth <= 0.0 {
+        return told;
+    }
+    // A tire that is made for it knows how it holds there.
+    let known = spec.surfaces.find(soft.surface);
+    let own = known.and_then(|known| wheel.tire.surfaces.get(usize::from(known.0)));
+    ProbeHit {
+        surface: known.unwrap_or(told.surface),
+        soft: Some(SoftGround {
+            grip: own.map_or(soft.grip, |own| own.grip),
+            sinks: soft.sinks,
+        }),
+        ..told
     }
 }
 
@@ -596,6 +640,8 @@ mod tests {
     use pulsar_scenedb::World;
     use vehicles_sim::BodyImpulse;
 
+    use pulsar_treads::soft::Soft;
+
     use super::*;
 
     /// A raft at rest 1000 km out, with a body of its own on it.
@@ -605,6 +651,10 @@ mod tests {
         /// How far below a probe's start its deck is, metres.
         below: f32,
         swept: Mutex<Option<Placed>>,
+        /// What lies on it more than 25 cm ahead of a wheel at z = 0.
+        lies: Soft,
+        /// It does not drift.
+        still: bool,
     }
 
     const FAR: DVec3 = DVec3::new(1.0e6, 0.0, 0.0);
@@ -625,7 +675,8 @@ mod tests {
 
     impl StepScene for Raft {
         fn body(&self, object: Entity) -> Option<BodyState> {
-            let raft = (object == self.raft).then(|| state(FAR, Vec3::X));
+            let goes = if self.still { Vec3::ZERO } else { Vec3::X };
+            let raft = (object == self.raft).then(|| state(FAR, goes));
             raft.or_else(|| (object == self.car).then(|| state(FAR + DVec3::Y, Vec3::ZERO)))
         }
         fn layers(&self, _names: &str) -> LayerMask {
@@ -649,6 +700,14 @@ mod tests {
             *self.swept.lock() = Some(*shape);
             None
         }
+        fn soft(&self, place: DVec3, pascals: f32) -> Option<Soft> {
+            assert_eq!(pascals, TIRE_PRESSURE);
+            Some(if place.z < -0.25 {
+                self.lies
+            } else {
+                Soft::default()
+            })
+        }
     }
 
     fn step(index: u64) -> Step {
@@ -666,6 +725,8 @@ mod tests {
             car: world.spawn(),
             below: 0.75,
             swept: Mutex::default(),
+            lies: Soft::default(),
+            still: false,
         }
     }
 
@@ -708,6 +769,52 @@ mod tests {
                 radius: 0.3,
                 height: 0.2
             }
+        );
+    }
+
+    /// It is asked for what lies ahead of the wheel, not in its own rut, and a
+    /// tire that knows snow holds in it as its file says.
+    #[test]
+    fn a_wheel_wades_through_what_lies_ahead() {
+        let mut scene = raft();
+        scene.lies = Soft {
+            depth: 0.3,
+            sinks: 0.2,
+            surface: "snow",
+            grip: 0.33,
+            ..Soft::default()
+        };
+        let mut spec = vehicles_sim::sample::hatchback();
+        let body = scene.body(scene.car).unwrap();
+        let ray = Ray::new(FAR + DVec3::Y * 0.5, Vec3::NEG_Y, 1.0);
+        let filter = Filter {
+            ignore: &[scene.car],
+            ..Filter::default()
+        };
+        let hit = scene.raycast(&ray, &filter).unwrap();
+        let told = |spec: &VehicleSpec, scene: &Raft| {
+            let told = told(scene, &hit, body.center_of_mass, SurfaceIndex::DEFAULT);
+            wade(scene, spec, 0, &body, &hit, told)
+        };
+        let soft = told(&spec, &scene).soft;
+        // The raft goes to the right under a car at rest: it rolls to the left.
+        assert_eq!(soft, None);
+        scene.still = true;
+        let on = told(&spec, &scene);
+        let snow = |grip| Some(SoftGround { grip, sinks: 0.2 });
+        assert_eq!((on.surface, on.soft), (SurfaceIndex::DEFAULT, snow(0.33)));
+        spec.surfaces.0.push("snow".into());
+        let winter = vehicles_sim::spec::SurfaceGrip {
+            grip: 0.6,
+            ..Default::default()
+        };
+        for wheel in &mut spec.wheels {
+            wheel.tire.surfaces.push(winter);
+        }
+        let on = told(&spec, &scene);
+        assert_eq!(
+            (spec.surfaces.name(on.surface), on.soft),
+            ("snow", snow(0.6))
         );
     }
 
@@ -835,7 +942,7 @@ mod tests {
         let link = car.link.clone();
         driver.join(car);
         driver.members(&mut Vec::new());
-        let mut treads = |steps: u64| {
+        let treads = |steps: u64| {
             for index in 0..steps {
                 driver.step(&step(index), &scene, &mut Vec::new());
             }

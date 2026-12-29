@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Quat, Vec3};
 
 use crate::spec::{ContactKind, SurfaceIndex, WheelSpec};
-use crate::state::{BodyMotion, Probe, ProbeHit, ProbeShape};
+use crate::state::{BodyMotion, Probe, ProbeHit, ProbeShape, SoftGround};
 
 /// A hit whose normal is further from the strut than this (cosine) is a wall
 /// beside the wheel, for the body's own shapes to handle.
@@ -33,6 +33,7 @@ pub struct Contact {
     /// into the bump stop.
     pub compression: f32,
     pub surface: SurfaceIndex,
+    pub soft: Option<SoftGround>,
     /// How fast the ground moves at the point, m/s.
     pub ground_velocity: Vec3,
     /// How easily a push along the normal moves the ground, 1/kg.
@@ -115,6 +116,7 @@ pub fn resolve(
         strut,
         compression: compression.min(travel + wheel.radius),
         surface: hit.surface,
+        soft: hit.soft,
         ground_velocity: hit.ground_velocity,
         ground_inverse_mass: hit.ground_inverse_mass.max(0.0),
     })

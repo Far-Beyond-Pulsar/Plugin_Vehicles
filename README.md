@@ -176,6 +176,11 @@ along -Z and +X is its right.
 
 There is no editor for `.vehicle`: edit the JSON.
 
+In snow, mud or sand that lies on the ground (`pulsar_treads::soft`), a wheel stands on what is solid under it, holds
+less, and is held back by what it has to press down ahead of it: 0.5 sqrt(depth it sinks / its diameter) of its load.
+In a rut that is almost nothing. A wheel file that has a surface called `snow`, `mud` or `sand` says how the tire grips
+there; `rolling` and `drag` are not used then.
+
 ## What it builds on
 
 The plugin requires these plugins ([`pulsar-plugin.toml`](pulsar-plugin.toml)). With one disabled, so is this one, and

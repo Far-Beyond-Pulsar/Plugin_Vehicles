@@ -13,6 +13,7 @@ use std::f32::consts::{FRAC_2_PI, FRAC_PI_2};
 use glam::Vec2;
 
 use crate::spec::{SurfaceGrip, SurfaceIndex, TireSpec};
+use crate::state::SoftGround;
 
 /// Below this speed a damper on the tread settles a standing vehicle, m/s.
 const DAMPED_BELOW: f32 = 3.0;
@@ -34,6 +35,7 @@ pub struct Patch {
     /// What presses it on the ground, N.
     pub load: f32,
     pub surface: SurfaceIndex,
+    pub soft: Option<SoftGround>,
     /// How fast the wheel's place on the body moves over the ground, m/s.
     pub velocity: Vec2,
     /// How easily a push there moves the body that way, 1/kg.
@@ -61,13 +63,14 @@ pub struct TireForce {
     pub skid_speed: f32,
 }
 
-fn surface(tire: &TireSpec, index: SurfaceIndex) -> SurfaceGrip {
+fn surface_of(tire: &TireSpec, index: SurfaceIndex) -> SurfaceGrip {
     let found = tire.surfaces.get(usize::from(index.0));
     found.or(tire.surfaces.first()).copied().unwrap_or_default()
 }
 
-/// The most force forwards and sideways, N: grip times load, less at high load.
-fn peak_force(tire: &TireSpec, index: SurfaceIndex, load: f32) -> Vec2 {
+/// The most force forwards and sideways, N, where the ground's grip is `ground`: grip times load,
+/// less at high load.
+fn peak_force(tire: &TireSpec, ground: f32, load: f32) -> Vec2 {
     let load = if load.is_finite() {
         load.clamp(0.0, 1.0e8)
     } else {
@@ -75,7 +78,7 @@ fn peak_force(tire: &TireSpec, index: SurfaceIndex, load: f32) -> Vec2 {
     };
     let over = load / tire.reference_load - 1.0;
     let kept = (1.0 - tire.load_sensitivity * over).clamp(0.4, 1.3);
-    let grip = surface(tire, index).grip * kept * load;
+    let grip = ground * kept * load;
     Vec2::new(tire.grip[0], tire.grip[1]) * grip
 }
 
@@ -142,7 +145,9 @@ pub fn advance(
     }
     *stretch = drag;
 
-    let peak = peak_force(tire, patch.surface, patch.load);
+    let ground = patch.soft.map(|soft| soft.grip.max(0.0));
+    let ground = ground.unwrap_or_else(|| surface_of(tire, patch.surface).grip);
+    let peak = peak_force(tire, ground, patch.load);
     let (mut force, rho) = curve(tire, peak, drag / scale);
     let (c, b) = shape(tire.slide);
     // N per metre of stretch about the middle.
@@ -204,22 +209,30 @@ pub fn steady(
     if !slips.is_finite() {
         return Vec2::ZERO;
     }
-    curve(tire, peak_force(tire, surface, load), slips).0
+    let ground = surface_of(tire, surface).grip;
+    curve(tire, peak_force(tire, ground, load), slips).0
 }
 
 /// The torque that slows a rolling wheel of `radius`, N m, not negative:
 /// rolling resistance and what the surface takes to push aside at `speed`
-/// m/s.
-pub fn rolling_torque(
-    tire: &TireSpec,
-    index: SurfaceIndex,
-    load: f32,
-    speed: f32,
-    radius: f32,
-) -> f32 {
-    let on = surface(tire, index);
-    let force =
-        tire.rolling_resistance * on.rolling * load.max(0.0) + on.drag * speed.abs().min(FASTEST);
+/// m/s, or what the soft ground on it takes to press down.
+///
+/// A tire that sinks by z presses a rut of its own width: by Bekker, with a
+/// pressure that grows in step with the depth and a contact as long as a
+/// wheel of diameter D has at that depth, that takes a force of
+/// 0.5 sqrt(z / D) of its load (Theory of Land Locomotion, 1956).
+pub fn rolling_torque(tire: &TireSpec, patch: &Patch, speed: f32, radius: f32) -> f32 {
+    let load = patch.load.max(0.0);
+    let force = match patch.soft {
+        Some(soft) => {
+            let sunk = (soft.sinks / (2.0 * radius)).clamp(0.0, 1.0);
+            load * (tire.rolling_resistance + 0.5 * sunk.sqrt())
+        }
+        None => {
+            let on = surface_of(tire, patch.surface);
+            tire.rolling_resistance * on.rolling * load + on.drag * speed.abs().min(FASTEST)
+        }
+    };
     let torque = force * radius;
     if torque.is_finite() {
         torque.max(0.0)
