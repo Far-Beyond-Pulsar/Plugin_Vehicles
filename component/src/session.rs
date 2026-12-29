@@ -21,6 +21,7 @@ use pulsar_scene_model::hierarchy_transform::{world_transform_of, write_transfor
 use pulsar_scene_model::world_ext::SceneWorldExt;
 use pulsar_scene_model::{Name, TransformValue};
 use pulsar_scenedb::{Entity, World};
+use pulsar_treads::Tread;
 use pulsar_world_registry::pulsar_component_lifecycle::{ActorCx, ActorTable, ViewPose};
 use pulsar_world_registry::{
     ComponentPayload, SessionScope, SystemContext, attach_component, get_component_property,
@@ -83,6 +84,7 @@ pub struct Fleet {
     problems: Problems,
     moves: Vec<(Entity, TransformValue)>,
     happened: Vec<Happening>,
+    treads: Vec<Tread>,
 }
 
 impl Fleet {
@@ -98,6 +100,7 @@ impl Fleet {
             problems,
             moves: Vec::new(),
             happened: Vec::new(),
+            treads: Vec::new(),
         }
     }
 }
@@ -451,6 +454,14 @@ impl Fleet {
                 events::publish(hub, car.object, happening);
             }
             tell(world, car.instance, &readout);
+            // Taken in any case: what nobody listened to is over.
+            let mut treads = std::mem::take(&mut self.treads);
+            running.link.rolled(|wheel, rolled| {
+                let spec = &running.link.spec.wheels[wheel];
+                treads.extend(rolled.tread(car.object, wheel, spec));
+            });
+            pulsar_treads::press(world, treads.drain(..));
+            self.treads = treads;
         }
         if !running.show.advance(seconds, new, step) {
             return;

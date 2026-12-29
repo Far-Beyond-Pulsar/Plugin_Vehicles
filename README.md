@@ -109,6 +109,10 @@ All of it is off unless the `.vehicle` file asks for it:
 The **Drift** test in the editors measures the first two: the furthest slide, how long it is held, and whether the
 car spins.
 
+**Where the wheels roll** is told to `pulsar_treads` after each physics run: for every wheel on the ground its place,
+how far it went, the size of its contact, the load on it and how fast it slides. Ground that keeps ruts reads it. While
+nothing in the level does, none of it is made.
+
 **Smooth Motion** (on the component, on by default) shows the body between physics steps, so the car and a camera
 behind it move evenly at frame rates other than the physics rate. It is shown up to one step late.
 
