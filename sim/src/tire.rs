@@ -215,7 +215,7 @@ pub fn steady(
 
 /// The torque that slows a rolling wheel of `radius`, N m, not negative:
 /// rolling resistance and what the surface takes to push aside at `speed`
-/// m/s, or what the soft ground on it takes to press down.
+/// m/s, or what the soft ground on it takes to press down where it sinks.
 ///
 /// A tire that sinks by z presses a rut of its own width: by Bekker, with a
 /// pressure that grows in step with the depth and a contact as long as a
@@ -223,7 +223,7 @@ pub fn steady(
 /// 0.5 sqrt(z / D) of its load (Theory of Land Locomotion, 1956).
 pub fn rolling_torque(tire: &TireSpec, patch: &Patch, speed: f32, radius: f32) -> f32 {
     let load = patch.load.max(0.0);
-    let force = match patch.soft {
+    let force = match patch.soft.filter(|soft| soft.sinks > 0.0) {
         Some(soft) => {
             let sunk = (soft.sinks / (2.0 * radius)).clamp(0.0, 1.0);
             load * (tire.rolling_resistance + 0.5 * sunk.sqrt())

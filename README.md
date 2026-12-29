@@ -181,6 +181,9 @@ less, and is held back by what it has to press down ahead of it: 0.5 sqrt(depth 
 In a rut that is almost nothing. A wheel file that has a surface called `snow`, `mud` or `sand` says how the tire grips
 there; `rolling` and `drag` are not used then.
 
+On a wet road, in a puddle and on ice, which the same contract tells of, it does not sink, so it only holds less: 0.7,
+0.6 and 0.12 of what it holds on that road dry. Surfaces called `water` and `ice` in a wheel file say otherwise.
+
 ## What it builds on
 
 The plugin requires these plugins ([`pulsar-plugin.toml`](pulsar-plugin.toml)). With one disabled, so is this one, and

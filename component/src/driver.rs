@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 use physics_api::drive::{BodyDriver, BodyState, Member, Motion, Step, StepPush, StepScene};
 use physics_api::world::{Filter, Hit, Placed, Ray, Shape};
 use pulsar_scenedb::Entity;
+use pulsar_treads::soft::Foot;
 use pulsar_treads::{Kind, Tread};
 use rayon::prelude::*;
 use vehicles_sim::spec::WheelSpec;
@@ -304,7 +305,7 @@ impl Driven {
             self.hits.push(found.map(|hit| {
                 let surface = spec.surfaces.index(hit.surface);
                 let told = told(scene, &hit, body.center_of_mass, surface);
-                wade(scene, &spec, self.hits.len(), &body, &hit, told)
+                wade(scene, &spec, self.hits.len(), &body, &hit, told, &filter)
             }));
         }
         // In a physics grid the pull is the grid's, turned as it is.
@@ -457,8 +458,8 @@ fn told(scene: &dyn StepScene, hit: &Hit, center: DVec3, surface: SurfaceIndex) 
     }
 }
 
-/// `told` with the snow, mud or sand that wheel `index` is about to roll
-/// through, if any lies there.
+/// `told` with the snow, mud, sand or water that wheel `index` is about to
+/// roll through, if any lies there.
 fn wade(
     scene: &dyn StepScene,
     spec: &VehicleSpec,
@@ -466,6 +467,7 @@ fn wade(
     body: &BodyState,
     hit: &Hit,
     told: ProbeHit,
+    filter: &Filter,
 ) -> ProbeHit {
     let wheel = &spec.wheels[index];
     // Not under it: there it has pressed it down already.
@@ -476,20 +478,31 @@ fn wade(
     } else {
         body.rotation * Vec3::NEG_Z
     };
-    let ahead = hit.point + (way * wheel.radius).as_dvec3();
-    let Some(soft) = scene.soft(ahead, TIRE_PRESSURE) else {
+    let ahead = Foot {
+        place: hit.point + (way * wheel.radius).as_dvec3(),
+        normal: hit.normal,
+        pascals: TIRE_PRESSURE,
+    };
+    let Some(soft) = scene.soft(&ahead, filter) else {
         return told;
     };
     if soft.depth <= 0.0 {
         return told;
     }
-    // A tire that is made for it knows how it holds there.
+    let on = |surface: SurfaceIndex| wheel.tire.surfaces.get(usize::from(surface.0));
+    // A tire that is made for it knows how it holds there. Others hold as it says, and where they
+    // do not sink in it as the ground below lets them too.
     let known = spec.surfaces.find(soft.surface);
-    let own = known.and_then(|known| wheel.tire.surfaces.get(usize::from(known.0)));
+    let below = on(told.surface).map_or(1.0, |ground| ground.grip);
+    let grip = match known.and_then(on) {
+        Some(own) => own.grip,
+        None if soft.sinks > 0.0 => soft.grip,
+        None => soft.grip * below,
+    };
     ProbeHit {
         surface: known.unwrap_or(told.surface),
         soft: Some(SoftGround {
-            grip: own.map_or(soft.grip, |own| own.grip),
+            grip,
             sinks: soft.sinks,
         }),
         ..told
@@ -700,9 +713,10 @@ mod tests {
             *self.swept.lock() = Some(*shape);
             None
         }
-        fn soft(&self, place: DVec3, pascals: f32) -> Option<Soft> {
-            assert_eq!(pascals, TIRE_PRESSURE);
-            Some(if place.z < -0.25 {
+        fn soft(&self, foot: &Foot, filter: &Filter) -> Option<Soft> {
+            assert_eq!((foot.pascals, foot.normal), (TIRE_PRESSURE, Vec3::Y));
+            assert_eq!(filter.ignore, [self.car]);
+            Some(if foot.place.z < -0.25 {
                 self.lies
             } else {
                 Soft::default()
@@ -794,7 +808,7 @@ mod tests {
         let hit = scene.raycast(&ray, &filter).unwrap();
         let told = |spec: &VehicleSpec, scene: &Raft| {
             let told = told(scene, &hit, body.center_of_mass, SurfaceIndex::DEFAULT);
-            wade(scene, spec, 0, &body, &hit, told)
+            wade(scene, spec, 0, &body, &hit, told, &filter)
         };
         let soft = told(&spec, &scene).soft;
         // The raft goes to the right under a car at rest: it rolls to the left.
@@ -816,6 +830,21 @@ mod tests {
             (spec.surfaces.name(on.surface), on.soft),
             ("snow", snow(0.6))
         );
+        // On a wet road it holds less than on that road dry, whatever that is.
+        scene.lies = Soft {
+            depth: 0.0004,
+            grip: 0.7,
+            ..Soft::default()
+        };
+        for wheel in &mut spec.wheels {
+            wheel.tire.surfaces[0].grip = 0.5;
+        }
+        let on = told(&spec, &scene);
+        let road = SoftGround {
+            grip: 0.35,
+            sinks: 0.0,
+        };
+        assert_eq!((on.surface, on.soft), (SurfaceIndex::DEFAULT, Some(road)));
     }
 
     #[test]
