@@ -25,7 +25,7 @@ use vehicles_sim::VehicleSpec;
 use vehicles_sim::bench::{Run, Test, run};
 
 use super::document::{Asset, Document};
-use super::project::{EXAMPLE, Edited, Example, Project};
+use super::project::{EXAMPLE, Edited, Example, OrExample, Project};
 use super::{picture, words};
 
 /// What the edited file is to the vehicle it is tested in.
@@ -94,8 +94,13 @@ impl Setup {
             (_, TestCar::File(path)) => (path, false),
             _ => (EXAMPLE.to_owned(), true),
         };
+        let project = OrExample(&*self.project);
         let files = Edited {
-            files: if shipped { &Example } else { &*self.project },
+            files: match (shipped, self.part) {
+                (true, _) => &Example,
+                (false, Part::Vehicle) => &project,
+                (false, _) => &*self.project,
+            },
             texts: &texts,
         };
         // In a vehicle without it, the part stands in for the one it names.

@@ -13,8 +13,7 @@ and steering. It finds its way over the navmesh of its body type, or goes straig
 *The `vehicle_yard` example level while playing. The car is built from plain boxes and cylinders: the plugin ships no
 meshes.*
 
-**State:** young. It drives, and the editors for wheels and engines work. Its sounds are computed stand-ins so far, there is no editor for the
-`.vehicle` file, some tests fail, and most of it has only been exercised by its tests and the one example level. The full list is under
+**State:** young. It drives, and there are editors for vehicles, wheels and engines. Its sounds are computed stand-ins so far, some tests fail, and most of it has only been exercised by its tests and the one example level. The full list is under
 [What does not work yet](#what-does-not-work-yet).
 
 ## Running it
@@ -128,10 +127,20 @@ for the open throttle. The wheel's `skid_asset` loops while a tire is dragged ov
 
 ## The editors
 
-Double-click a `.vwheel` or `.vengine` file. Both have undo, save and revert, and a strip along the bottom that drives a
+Double-click a `.vehicle`, `.vwheel` or `.vengine` file. All have undo, save and revert, and a strip along the bottom that drives a
 test car (the vehicle named at the top right) through six tests and describes the result in a sentence: **Corner**
 (25 m radius), **Jump** (a ramp at 60 km/h), **Brake** (from 100 km/h), **0 to 100**, **Hill** (35 %) and **Drift** (a handbrake turn at 70 km/h, then holding the slide). Change a value
 and the current test runs again, showing before and after. A dot on a tab means that test has found a problem.
+
+### Vehicle editor
+
+**Layout** shows the vehicle from above and from the side, nose to the left. Drag a wheel, the centre of mass, a seat or
+a collision shape to where it belongs; an axle stays straight, and with **Mirror** on the wheel on the other side moves
+with it. The inspector has the same places as numbers, and the body, the springs and differential of one axle at a time,
+steering, brakes, seats, shapes and, under **Advanced**, inertia, air and driver help. **Start from** replaces the values
+with a hatchback, sports car, off-roader, six-wheel truck, electric car or trailer; a new `.vehicle` file starts as the
+hatchback. **3D** shows the meshes, or plain cylinders, with the shapes as lines. The strip along the bottom drives the
+vehicle itself.
 
 ### Wheel editor
 
@@ -180,8 +189,6 @@ Examples in [`examples_assets/examples`](examples_assets/examples):
 They name no meshes, and their sounds are computed stand-ins. Units are SI unless a field says otherwise (RPM, degrees). +Y is up, a vehicle looks
 along -Z and +X is its right.
 
-There is no editor for `.vehicle`: edit the JSON.
-
 In snow, mud or sand that lies on the ground (`pulsar_treads::soft`), a wheel stands on what is solid under it, holds
 less, and is held back by what it has to press down ahead of it: 0.5 sqrt(depth it sinks / its diameter) of its load.
 In a rut that is almost nothing. A wheel file that has a surface called `snow`, `mud` or `sand` says how the tire grips
@@ -216,7 +223,7 @@ are no longer turned on screen (default 200 m), and km/h or mph in the editors. 
 | `vehicles_sim` | `sim/` | Tires, suspension, driveline, assists and the test bench. No engine crate; a step allocates nothing and is deterministic |
 | `vehicles_assets` | `assets/` | The three file formats and the vehicle they make together. No engine crate. Also the input actions and mapping |
 | `vehicles_component` | `component/` | `VehicleComponent`, `VehicleWheelComponent`, events, and the driver physics calls before each step |
-| `vehicles_editor` | `editor/` | The wheel and engine editors |
+| `vehicles_editor` | `editor/` | The vehicle, wheel and engine editors |
 | `vehicles_plugin` | `.` | The root crate: every registration, settings, and the served `plugins/Vehicles/` folder |
 
 In Pulsar-Native:
@@ -230,7 +237,7 @@ cargo test -p installed_plugins --test vehicles --test vehicles_bones --test veh
 
 - **Simple sound.** The engine is one loop played higher and lower, so it sounds thin far from the speed it was
   recorded at. NPCs do not hear vehicles.
-- **No `.vehicle` editor.** Only wheels and engines have editors.
+- **The `.vehicle` editor is new** and has not been tried by hand. Collision shapes cannot be rotated in it.
 - **No art.** The examples have no meshes, and their sounds are stand-ins.
 - **No multiplayer support.** Nothing decides which machine drives a vehicle or replicates it.
 - **Lightly verified.** Both component types are marked `unverified` in [`ledger.toml`](ledger.toml). In a running

@@ -6,7 +6,7 @@
 //! | [`common`] | what the editors share: the document, the fields, the asset slots, the test bench, the charts, the 3D view |
 //! | [`wheel`] | the Wheel editor (`.vwheel`) |
 //! | [`engine`] | the Engine editor (`.vengine`) |
-//! | [`vehicle`] | the Vehicle editor (`.vehicle`), not built yet |
+//! | [`vehicle`] | the Vehicle editor (`.vehicle`) |
 //!
 //! Nothing here is a second source of a result: every number comes from
 //! `vehicles_sim`, every repair and finding from `vehicles_assets`, and meshes

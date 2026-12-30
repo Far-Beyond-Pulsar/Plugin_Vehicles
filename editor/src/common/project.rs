@@ -147,7 +147,8 @@ impl Files for Project {
         if let Some(path) = self.ids.get(&reference.id) {
             return Some(path.clone());
         }
-        if !reference.id.is_empty() {
+        // Without a project there is nothing to list.
+        if !reference.id.is_empty() && !self.root.as_os_str().is_empty() {
             let index = engine_fs::open_project_file_index(&self.root)
                 .ok()
                 .flatten();
@@ -194,7 +195,7 @@ pub struct Example;
 
 pub const EXAMPLE: &str = "examples/vehicles/hatchback.vehicle";
 
-const EXAMPLE_FILES: [(&str, &str); 3] = [
+const EXAMPLE_FILES: [(&str, &str); 11] = [
     (
         EXAMPLE,
         include_str!("../../../examples_assets/examples/vehicles/hatchback.vehicle"),
@@ -204,19 +205,71 @@ const EXAMPLE_FILES: [(&str, &str); 3] = [
         include_str!("../../../examples_assets/examples/wheels/road16.vwheel"),
     ),
     (
+        "examples/wheels/sport18.vwheel",
+        include_str!("../../../examples_assets/examples/wheels/sport18.vwheel"),
+    ),
+    (
+        "examples/wheels/all_terrain17.vwheel",
+        include_str!("../../../examples_assets/examples/wheels/all_terrain17.vwheel"),
+    ),
+    (
+        "examples/wheels/low_rolling17.vwheel",
+        include_str!("../../../examples_assets/examples/wheels/low_rolling17.vwheel"),
+    ),
+    (
+        "examples/wheels/truck22.vwheel",
+        include_str!("../../../examples_assets/examples/wheels/truck22.vwheel"),
+    ),
+    (
         "examples/engines/small_petrol.vengine",
         include_str!("../../../examples_assets/examples/engines/small_petrol.vengine"),
     ),
+    (
+        "examples/engines/sport_petrol.vengine",
+        include_str!("../../../examples_assets/examples/engines/sport_petrol.vengine"),
+    ),
+    (
+        "examples/engines/offroad_diesel.vengine",
+        include_str!("../../../examples_assets/examples/engines/offroad_diesel.vengine"),
+    ),
+    (
+        "examples/engines/truck_diesel.vengine",
+        include_str!("../../../examples_assets/examples/engines/truck_diesel.vengine"),
+    ),
+    (
+        "examples/engines/electric_motor.vengine",
+        include_str!("../../../examples_assets/examples/engines/electric_motor.vengine"),
+    ),
 ];
+
+/// Where the engine serves the plugin's files in a project.
+pub const PLUGIN_FOLDER: &str = "plugins/Vehicles/";
 
 impl Files for Example {
     fn path(&self, reference: &Reference) -> Option<String> {
-        self.text(&reference.hint).map(|_| reference.hint.clone())
+        let hint = &reference.hint;
+        let hint = hint.strip_prefix(PLUGIN_FOLDER).unwrap_or(hint);
+        self.text(hint).map(|_| hint.to_owned())
     }
 
     fn text(&self, path: &str) -> Option<String> {
         let found = EXAMPLE_FILES.iter().find(|(name, _)| *name == path);
         found.map(|(_, text)| (*text).to_owned())
+    }
+}
+
+/// `first`, and the plugin's examples for what it does not have: a vehicle
+/// made from a template is drawn and driven before the project's files are
+/// listed.
+pub struct OrExample<'a>(pub &'a dyn Files);
+
+impl Files for OrExample<'_> {
+    fn path(&self, reference: &Reference) -> Option<String> {
+        self.0.path(reference).or_else(|| Example.path(reference))
+    }
+
+    fn text(&self, path: &str) -> Option<String> {
+        self.0.text(path).or_else(|| Example.text(path))
     }
 }
 

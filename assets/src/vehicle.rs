@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::{Document, Extra, Finding, Fixes, Reference, Repair, VERSION, words};
+use crate::document::{Document, Extra, Finding, Fixes, Reference, Repair, VERSION, broken, words};
 
 words! {
     ShapeKind { Box = "box", Sphere = "sphere", Capsule = "capsule" }
@@ -484,6 +484,14 @@ impl VehicleFile {
             }
         }
         f.0
+    }
+
+    /// What is wrong with the file alone; with the files it names,
+    /// [`crate::validate_vehicle`].
+    pub fn validate(&self) -> Vec<Finding> {
+        let mut found: Vec<_> = broken(self.clone().repair()).collect();
+        found.extend(self.unknown_words());
+        found
     }
 
     /// The assets it names, as a cook asks for them.
