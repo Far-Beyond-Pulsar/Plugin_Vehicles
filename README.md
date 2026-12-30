@@ -109,6 +109,10 @@ All of it is off unless the `.vehicle` file asks for it:
 The **Drift** test in the editors measures the first two: the furthest slide, how long it is held, and whether the
 car spins.
 
+**Where the wheels roll** is told to `pulsar_treads` after each physics run: for every wheel on the ground its place,
+how far it went, the size of its contact, the load on it and how fast it slides. Ground that keeps ruts reads it. While
+nothing in the level does, none of it is made.
+
 **Smooth Motion** (on the component, on by default) shows the body between physics steps, so the car and a camera
 behind it move evenly at frame rates other than the physics rate. It is shown up to one step late.
 
@@ -171,6 +175,14 @@ They name no meshes and no sounds. Units are SI unless a field says otherwise (R
 along -Z and +X is its right.
 
 There is no editor for `.vehicle`: edit the JSON.
+
+In snow, mud or sand that lies on the ground (`pulsar_treads::soft`), a wheel stands on what is solid under it, holds
+less, and is held back by what it has to press down ahead of it: 0.5 sqrt(depth it sinks / its diameter) of its load.
+In a rut that is almost nothing. A wheel file that has a surface called `snow`, `mud` or `sand` says how the tire grips
+there; `rolling` and `drag` are not used then.
+
+On a wet road, in a puddle and on ice, which the same contract tells of, it does not sink, so it only holds less: 0.7,
+0.6 and 0.12 of what it holds on that road dry. Surfaces called `water` and `ice` in a wheel file say otherwise.
 
 ## What it builds on
 

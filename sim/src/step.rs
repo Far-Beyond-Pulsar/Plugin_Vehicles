@@ -198,6 +198,7 @@ impl Vehicle {
                 Patch {
                     load: self.struts[index].load,
                     surface: contact.surface,
+                    soft: contact.soft,
                     velocity: along(&|way| velocity.dot(way)),
                     inverse_mass: along(&|way| body.inverse_mass_at(contact.point, way)),
                     seconds: step.seconds,
@@ -210,9 +211,12 @@ impl Vehicle {
     fn feel(&mut self, spec: &VehicleSpec) {
         let (mut sum, mut count) = (0.0, 0.0);
         for (contact, wheel) in self.contacts.iter().zip(&spec.wheels) {
-            let on = contact.and_then(|c| wheel.tire.surfaces.get(usize::from(c.surface.0)));
-            if let Some(surface) = on {
-                sum += surface.grip;
+            let grip = contact.and_then(|c| match c.soft {
+                Some(soft) => Some(soft.grip),
+                None => Some(wheel.tire.surfaces.get(usize::from(c.surface.0))?.grip),
+            });
+            if let Some(grip) = grip {
+                sum += grip;
                 count += 1.0;
             }
         }
@@ -325,7 +329,7 @@ impl Vehicle {
                 let tire = &self.tires[index];
                 let rolling = working.patch.as_ref().map_or(0.0, |patch| {
                     let (speed, radius) = (patch.velocity.x.abs(), wheel.radius);
-                    tire::rolling_torque(&wheel.tire, patch.surface, patch.load, speed, radius)
+                    tire::rolling_torque(&wheel.tire, patch, speed, radius)
                 });
                 state.released = if spec.assists.abs {
                     let (peak, released) = (wheel.tire.peak_slip, state.released);

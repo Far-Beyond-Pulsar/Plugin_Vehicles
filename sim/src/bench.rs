@@ -13,8 +13,8 @@ use crate::drift;
 use crate::gearbox;
 use crate::spec::{SpecError, SurfaceIndex, VehicleSpec};
 use crate::state::{
-    BodyMotion, Controls, EngineMode, Probe, ProbeHit, ProbeShape, Readout, Selector, Step,
-    StepOutput, VehicleState, WheelReadout,
+    BodyMotion, Controls, EngineMode, Probe, ProbeHit, ProbeShape, Readout, Selector, SoftGround,
+    Step, StepOutput, VehicleState, WheelReadout,
 };
 use crate::step::Vehicle;
 
@@ -275,6 +275,7 @@ fn ground(track: Track, probe: &Probe, centre: Vec3, surface: SurfaceIndex) -> O
         surface,
         ground_velocity: Vec3::ZERO,
         ground_inverse_mass: 0.0,
+        soft: None,
     })
 }
 
@@ -284,6 +285,8 @@ pub struct Bench {
     pub track: Track,
     /// Under every wheel.
     pub surface: SurfaceIndex,
+    /// And what lies on it.
+    pub soft: Option<SoftGround>,
     /// The centre of mass, metres.
     pub position: Vec3,
     pub rotation: Quat,
@@ -322,6 +325,7 @@ impl Bench {
             vehicle: Vehicle::new(spec)?,
             track,
             surface: SurfaceIndex::DEFAULT,
+            soft: None,
             position,
             rotation,
             linear: Vec3::ZERO,
@@ -359,12 +363,12 @@ impl Bench {
         let body = self.body();
         self.hits.clear();
         let (track, surface, position) = (self.track, self.surface, self.position);
-        self.hits.extend(
-            self.vehicle
-                .probes(&body)
-                .iter()
-                .map(|probe| ground(track, probe, position, surface)),
-        );
+        let soft = self.soft;
+        self.hits
+            .extend(self.vehicle.probes(&body).iter().map(|probe| {
+                let hit = ground(track, probe, position, surface)?;
+                Some(ProbeHit { soft, ..hit })
+            }));
         let dt = step.seconds;
         if dt > 0.0 && dt.is_finite() {
             self.time += f64::from(dt);

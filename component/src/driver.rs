@@ -20,11 +20,14 @@ use parking_lot::Mutex;
 use physics_api::drive::{BodyDriver, BodyState, Member, Motion, Step, StepPush, StepScene};
 use physics_api::world::{Filter, Hit, Placed, Ray, Shape};
 use pulsar_scenedb::Entity;
+use pulsar_treads::soft::Foot;
+use pulsar_treads::{Kind, Tread};
 use rayon::prelude::*;
+use vehicles_sim::spec::WheelSpec;
 use vehicles_sim::state::WheelImpulse;
 use vehicles_sim::{
-    BodyMotion, Probe, ProbeHit, ProbeShape, Readout, StepOutput, SurfaceIndex, Vehicle,
-    VehicleSpec, VehicleState, WheelReadout,
+    BodyMotion, Probe, ProbeHit, ProbeShape, Readout, SoftGround, StepOutput, SurfaceIndex,
+    Vehicle, VehicleSpec, VehicleState, WheelReadout,
 };
 
 use crate::events::{Happening, Watch};
@@ -60,6 +63,58 @@ pub struct WheelLines {
     pub tire: Vec3,
 }
 
+/// A tire's tread presses on the ground with this, about, N/m²: what it is
+/// blown up to.
+const TIRE_PRESSURE: f32 = 220_000.0;
+
+/// Slower than this, m/s, a wheel counts as about to set off ahead.
+const ROLLS_ON: f32 = 0.3;
+
+/// How one wheel rolled over the ground since the game thread last asked.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rolled {
+    /// Where it touches the ground now, in the world. `None`: it does not.
+    pub at: Option<DVec3>,
+    /// Out of the ground, and the way it points along it.
+    pub up: Vec3,
+    pub forward: Vec3,
+    /// How far it came over the ground, metres.
+    pub went: Vec3,
+    /// How fast the tread is dragged over the ground, m/s.
+    pub slides: Vec3,
+    /// Newtons.
+    pub load: f32,
+    /// It came down from the air.
+    pub lands: bool,
+}
+
+impl Rolled {
+    /// The tread it is, of wheel `part` of `who`, if it did anything to the
+    /// ground: one that stands has pressed it already.
+    pub fn tread(&self, who: Entity, part: usize, wheel: &WheelSpec) -> Option<Tread> {
+        let at = self.at?;
+        let moves = self.went.length() > 1.0e-3 || self.slides.length() > 0.05;
+        if !moves && !self.lands {
+            return None;
+        }
+        let length = self.load / (TIRE_PRESSURE * wheel.width.max(0.01));
+        Some(Tread {
+            who,
+            part: part as u16,
+            kind: Kind::Wheel,
+            at,
+            went: self.went,
+            up: self.up,
+            forward: self.forward,
+            size: [length.clamp(0.02, wheel.radius.max(0.02)), wheel.width],
+            load: self.load,
+            slides: self.slides,
+            speed: self.slides.length(),
+            lands: self.lands,
+        })
+    }
+}
+
 /// What a vehicle's last step left for the game thread.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -80,6 +135,8 @@ pub struct Shown {
     pub lines: Vec<WheelLines>,
     /// The vehicle's weight, newtons: what the drawn forces are measured by.
     pub weight: f32,
+    /// By wheel.
+    rolled: Vec<Rolled>,
     happened: Vec<Happening>,
 }
 
@@ -123,6 +180,7 @@ impl Link {
             before: vec![WheelPose::default(); count],
             lines: vec![WheelLines::default(); count],
             weight: 0.0,
+            rolled: vec![Rolled::default(); count],
             happened: Vec::with_capacity(MOST_HAPPENINGS),
         };
         for wheel in 0..count {
@@ -149,6 +207,14 @@ impl Link {
 
     pub fn state(&self) -> VehicleState {
         self.look(|shown| shown.state.clone())
+    }
+
+    /// Take how each wheel rolled since the last call.
+    pub fn rolled(&self, mut take: impl FnMut(usize, Rolled)) {
+        for (wheel, rolled) in self.shown.lock().rolled.iter_mut().enumerate() {
+            take(wheel, *rolled);
+            (rolled.went, rolled.lands) = (Vec3::ZERO, false);
+        }
     }
 
     /// Take what happened since the last call.
@@ -238,7 +304,8 @@ impl Driven {
             self.ground.push(found.as_ref().and_then(|hit| hit.object));
             self.hits.push(found.map(|hit| {
                 let surface = spec.surfaces.index(hit.surface);
-                told(scene, &hit, body.center_of_mass, surface)
+                let told = told(scene, &hit, body.center_of_mass, surface);
+                wade(scene, &spec, self.hits.len(), &body, &hit, told, &filter)
             }));
         }
         // In a physics grid the pull is the grid's, turned as it is.
@@ -301,6 +368,27 @@ impl Driven {
                 } else {
                     Vec3::ZERO
                 },
+            };
+        }
+        for (wheel, rolled) in shown.rolled.iter_mut().enumerate() {
+            let hit = self.hits.get(wheel).copied().flatten();
+            let (Some(at), Some(hit)) = (shown.contacts[wheel], hit) else {
+                (rolled.at, rolled.went) = (None, Vec3::ZERO);
+                continue;
+            };
+            let along = |way: Vec3| way.reject_from_normalized(hit.normal);
+            let (right, ahead) = shown.wheels[wheel].steer.sin_cos();
+            let points = along(body.rotation * Vec3::new(right, 0.0, -ahead));
+            // What it does to the ground is against what the ground does to it.
+            let drags = -along(shown.lines[wheel].tire).normalize_or_zero();
+            *rolled = Rolled {
+                at: Some(at),
+                up: hit.normal,
+                forward: points.normalize_or(hit.normal.any_orthonormal_vector()),
+                went: rolled.went + along(body.velocity_at(at) - hit.ground_velocity) * seconds,
+                slides: drags * shown.wheels[wheel].skid_speed,
+                load: shown.wheels[wheel].load,
+                lands: rolled.lands || rolled.at.is_none(),
             };
         }
         let happened = &mut shown.happened;
@@ -366,6 +454,58 @@ fn told(scene: &dyn StepScene, hit: &Hit, center: DVec3, surface: SurfaceIndex) 
             let place = (hit.point - ground.center_of_mass).as_vec3();
             motion(&ground).inverse_mass_at(place, hit.normal)
         }),
+        soft: None,
+    }
+}
+
+/// `told` with the snow, mud, sand or water that wheel `index` is about to
+/// roll through, if any lies there.
+fn wade(
+    scene: &dyn StepScene,
+    spec: &VehicleSpec,
+    index: usize,
+    body: &BodyState,
+    hit: &Hit,
+    told: ProbeHit,
+    filter: &Filter,
+) -> ProbeHit {
+    let wheel = &spec.wheels[index];
+    // Not under it: there it has pressed it down already.
+    let goes = body.velocity_at(hit.point) - told.ground_velocity;
+    let goes = goes.reject_from_normalized(hit.normal);
+    let way = if goes.length() > ROLLS_ON {
+        goes.normalize()
+    } else {
+        body.rotation * Vec3::NEG_Z
+    };
+    let ahead = Foot {
+        place: hit.point + (way * wheel.radius).as_dvec3(),
+        normal: hit.normal,
+        pascals: TIRE_PRESSURE,
+    };
+    let Some(soft) = scene.soft(&ahead, filter) else {
+        return told;
+    };
+    if soft.depth <= 0.0 {
+        return told;
+    }
+    let on = |surface: SurfaceIndex| wheel.tire.surfaces.get(usize::from(surface.0));
+    // A tire that is made for it knows how it holds there. Others hold as it says, and where they
+    // do not sink in it as the ground below lets them too.
+    let known = spec.surfaces.find(soft.surface);
+    let below = on(told.surface).map_or(1.0, |ground| ground.grip);
+    let grip = match known.and_then(on) {
+        Some(own) => own.grip,
+        None if soft.sinks > 0.0 => soft.grip,
+        None => soft.grip * below,
+    };
+    ProbeHit {
+        surface: known.unwrap_or(told.surface),
+        soft: Some(SoftGround {
+            grip,
+            sinks: soft.sinks,
+        }),
+        ..told
     }
 }
 
@@ -513,6 +653,8 @@ mod tests {
     use pulsar_scenedb::World;
     use vehicles_sim::BodyImpulse;
 
+    use pulsar_treads::soft::Soft;
+
     use super::*;
 
     /// A raft at rest 1000 km out, with a body of its own on it.
@@ -522,6 +664,10 @@ mod tests {
         /// How far below a probe's start its deck is, metres.
         below: f32,
         swept: Mutex<Option<Placed>>,
+        /// What lies on it more than 25 cm ahead of a wheel at z = 0.
+        lies: Soft,
+        /// It does not drift.
+        still: bool,
     }
 
     const FAR: DVec3 = DVec3::new(1.0e6, 0.0, 0.0);
@@ -542,7 +688,8 @@ mod tests {
 
     impl StepScene for Raft {
         fn body(&self, object: Entity) -> Option<BodyState> {
-            let raft = (object == self.raft).then(|| state(FAR, Vec3::X));
+            let goes = if self.still { Vec3::ZERO } else { Vec3::X };
+            let raft = (object == self.raft).then(|| state(FAR, goes));
             raft.or_else(|| (object == self.car).then(|| state(FAR + DVec3::Y, Vec3::ZERO)))
         }
         fn layers(&self, _names: &str) -> LayerMask {
@@ -566,6 +713,15 @@ mod tests {
             *self.swept.lock() = Some(*shape);
             None
         }
+        fn soft(&self, foot: &Foot, filter: &Filter) -> Option<Soft> {
+            assert_eq!((foot.pascals, foot.normal), (TIRE_PRESSURE, Vec3::Y));
+            assert_eq!(filter.ignore, [self.car]);
+            Some(if foot.place.z < -0.25 {
+                self.lies
+            } else {
+                Soft::default()
+            })
+        }
     }
 
     fn step(index: u64) -> Step {
@@ -583,6 +739,8 @@ mod tests {
             car: world.spawn(),
             below: 0.75,
             swept: Mutex::default(),
+            lies: Soft::default(),
+            still: false,
         }
     }
 
@@ -626,6 +784,67 @@ mod tests {
                 height: 0.2
             }
         );
+    }
+
+    /// It is asked for what lies ahead of the wheel, not in its own rut, and a
+    /// tire that knows snow holds in it as its file says.
+    #[test]
+    fn a_wheel_wades_through_what_lies_ahead() {
+        let mut scene = raft();
+        scene.lies = Soft {
+            depth: 0.3,
+            sinks: 0.2,
+            surface: "snow",
+            grip: 0.33,
+            ..Soft::default()
+        };
+        let mut spec = vehicles_sim::sample::hatchback();
+        let body = scene.body(scene.car).unwrap();
+        let ray = Ray::new(FAR + DVec3::Y * 0.5, Vec3::NEG_Y, 1.0);
+        let filter = Filter {
+            ignore: &[scene.car],
+            ..Filter::default()
+        };
+        let hit = scene.raycast(&ray, &filter).unwrap();
+        let told = |spec: &VehicleSpec, scene: &Raft| {
+            let told = told(scene, &hit, body.center_of_mass, SurfaceIndex::DEFAULT);
+            wade(scene, spec, 0, &body, &hit, told, &filter)
+        };
+        let soft = told(&spec, &scene).soft;
+        // The raft goes to the right under a car at rest: it rolls to the left.
+        assert_eq!(soft, None);
+        scene.still = true;
+        let on = told(&spec, &scene);
+        let snow = |grip| Some(SoftGround { grip, sinks: 0.2 });
+        assert_eq!((on.surface, on.soft), (SurfaceIndex::DEFAULT, snow(0.33)));
+        spec.surfaces.0.push("snow".into());
+        let winter = vehicles_sim::spec::SurfaceGrip {
+            grip: 0.6,
+            ..Default::default()
+        };
+        for wheel in &mut spec.wheels {
+            wheel.tire.surfaces.push(winter);
+        }
+        let on = told(&spec, &scene);
+        assert_eq!(
+            (spec.surfaces.name(on.surface), on.soft),
+            ("snow", snow(0.6))
+        );
+        // On a wet road it holds less than on that road dry, whatever that is.
+        scene.lies = Soft {
+            depth: 0.0004,
+            grip: 0.7,
+            ..Soft::default()
+        };
+        for wheel in &mut spec.wheels {
+            wheel.tire.surfaces[0].grip = 0.5;
+        }
+        let on = told(&spec, &scene);
+        let road = SoftGround {
+            grip: 0.35,
+            sinks: 0.0,
+        };
+        assert_eq!((on.surface, on.soft), (SurfaceIndex::DEFAULT, Some(road)));
     }
 
     #[test]
@@ -737,6 +956,43 @@ mod tests {
                 1,
                 "{told:?}"
             );
+        }
+    }
+
+    /// The raft goes along +X at 1 m/s under a car that stands: its wheels
+    /// come 1 m a second along -X over the deck, however many steps passed.
+    #[test]
+    fn the_wheels_tell_how_they_go_over_the_ground() {
+        let mut scene = raft();
+        scene.below = 0.4;
+        let driver = VehicleDriver::default();
+        let spec = std::sync::Arc::new(vehicles_sim::sample::hatchback());
+        let car = Driven::new(scene.car, Vehicle::new(spec.clone()).unwrap());
+        let link = car.link.clone();
+        driver.join(car);
+        driver.members(&mut Vec::new());
+        let treads = |steps: u64| {
+            for index in 0..steps {
+                driver.step(&step(index), &scene, &mut Vec::new());
+            }
+            let mut treads = Vec::new();
+            link.rolled(|wheel, rolled| {
+                treads.extend(rolled.tread(scene.car, wheel, &spec.wheels[wheel]));
+            });
+            treads
+        };
+        let first = treads(5);
+        assert_eq!(first.len(), 4);
+        for (part, tread) in first.iter().enumerate() {
+            assert!(tread.lands && tread.load > 0.0, "{tread:?}");
+            assert_eq!((usize::from(tread.part), tread.up), (part, Vec3::Y));
+            assert!(tread.forward.distance(Vec3::NEG_Z) < 1.0e-3, "{tread:?}");
+        }
+        let seconds = step(0).seconds * 10.0;
+        for tread in treads(10) {
+            assert!(!tread.lands);
+            let went = tread.went.distance(Vec3::NEG_X * seconds);
+            assert!(went < 1.0e-4, "{tread:?}");
         }
     }
 

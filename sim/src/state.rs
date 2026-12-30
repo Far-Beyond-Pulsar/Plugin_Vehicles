@@ -184,6 +184,18 @@ pub struct ProbeHit {
     /// How easily a push along the normal moves the ground there, 1/kg; 0 for
     /// ground that nothing moves.
     pub ground_inverse_mass: f32,
+    pub soft: Option<SoftGround>,
+}
+
+/// Snow, mud or sand on the ground, that the wheel is about to roll through.
+/// The wheel stands on what is solid under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoftGround {
+    /// Multiplies [`TireSpec::grip`](crate::TireSpec::grip), in place of what
+    /// the surface under it does.
+    pub grip: f32,
+    /// How deep the tire sinks into it, metres.
+    pub sinks: f32,
 }
 
 impl ProbeHit {
@@ -193,6 +205,7 @@ impl ProbeHit {
             && self.normal.is_finite()
             && self.ground_velocity.is_finite()
             && self.ground_inverse_mass.is_finite()
+            && (self.soft).is_none_or(|soft| soft.grip.is_finite() && soft.sinks.is_finite())
     }
 }
 

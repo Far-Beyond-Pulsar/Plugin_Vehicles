@@ -223,8 +223,13 @@ pub struct SurfaceNames(pub Vec<String>);
 impl SurfaceNames {
     /// The index of `name`, or [`SurfaceIndex::DEFAULT`].
     pub fn index(&self, name: &str) -> SurfaceIndex {
+        self.find(name).unwrap_or_default()
+    }
+
+    /// The index of `name`, if the tires know it.
+    pub fn find(&self, name: &str) -> Option<SurfaceIndex> {
         let found = self.0.iter().position(|known| known == name);
-        SurfaceIndex(found.unwrap_or(0) as u16)
+        found.map(|index| SurfaceIndex(index as u16))
     }
 
     pub fn name(&self, index: SurfaceIndex) -> &str {

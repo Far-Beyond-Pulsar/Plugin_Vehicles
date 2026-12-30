@@ -7,7 +7,7 @@ use glam::Vec3;
 use vehicles_sim::bench::{Bench, Outcome, Test, Track, run};
 use vehicles_sim::engine::from_rpm;
 use vehicles_sim::spec::{Curve, VehicleSpec};
-use vehicles_sim::{Controls, Selector, Step, SurfaceIndex, VehicleState, sample};
+use vehicles_sim::{Controls, Selector, SoftGround, Step, SurfaceIndex, VehicleState, sample};
 
 const G: f32 = 9.81;
 
@@ -290,4 +290,43 @@ fn a_climb_around_the_next_gears_limit_is_taken_without_hunting() {
         // Right at the box's limit either gear is right.
         assert!(gear == 0 || settled == gear, "{sine}: {settled}");
     }
+}
+
+/// Deep snow holds a car back and lets its wheels spin; in the ruts of the one
+/// before it goes better. Nobody rolls far in it.
+#[test]
+fn snow_is_slow_and_its_ruts_are_not() {
+    let after = |soft: Option<SoftGround>| {
+        let mut bench = bench(sample::hatchback(), Track::LEVEL);
+        bench.soft = soft;
+        let step = Step::default();
+        for _ in 0..60 {
+            bench.step(
+                &Controls {
+                    brake: 1.0,
+                    ..Controls::default()
+                },
+                &step,
+            );
+        }
+        for _ in 0..600 {
+            bench.step(&drive(1.0), &step);
+        }
+        let fast = bench.linear.length();
+        let from = bench.position;
+        let mut rolls = 0.0;
+        while bench.linear.length() > 1.0 && rolls < 120.0 {
+            bench.step(&Controls::default(), &step);
+            rolls += step.seconds;
+        }
+        (fast, bench.position.distance(from) / (fast * fast))
+    };
+    let snow = |sinks| after(Some(SoftGround { grip: 0.33, sinks }));
+    let [road, rut, deep] = [after(None), snow(0.0), snow(0.15)];
+    println!(
+        "m/s after 10 s, and m it rolls for each (m/s)²: road {road:?}, rut {rut:?}, 15 cm {deep:?}"
+    );
+    assert!(road.0 > rut.0 * 1.2 && rut.0 > deep.0 * 1.3 && deep.0 > 1.0);
+    // Held by about a fifth of its weight, it rolls v² / (2 g / 5).
+    assert!((0.1..0.35).contains(&deep.1) && rut.1 > deep.1 * 3.0);
 }
