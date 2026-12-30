@@ -243,7 +243,8 @@ fn references_are_listed_for_a_cook() {
     assert!(listed.iter().any(|names| names[1] == ROAD));
     let mut engine = petrol();
     engine.sound.as_mut().unwrap().sound_asset = "a.ogg".into();
-    assert_eq!(engine.references(), [["a.ogg"]]);
+    engine.gearbox.shift_asset = "b.ogg".into();
+    assert_eq!(engine.references(), [["a.ogg"], ["b.ogg"]]);
 }
 
 #[test]
