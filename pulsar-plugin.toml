@@ -20,6 +20,8 @@ requires = [
     { id = "pulsar.meshes.classes" },
     # The engine, the tires and the gears are heard through it.
     { id = "pulsar.audio.classes" },
+    # Its sounds are told to the voices there.
+    { id = "pulsar.audio.api" },
     # Who steps on the pedals.
     { id = "pulsar.input.classes" },
     # The bones of a skeletal body, by name, read from its mesh and skeleton

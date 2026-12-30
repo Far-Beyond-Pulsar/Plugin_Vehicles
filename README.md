@@ -13,7 +13,7 @@ and steering. It finds its way over the navmesh of its body type, or goes straig
 *The `vehicle_yard` example level while playing. The car is built from plain boxes and cylinders: the plugin ships no
 meshes.*
 
-**State:** young. It drives, and there are editors for vehicles, wheels and engines. It makes no sound, some tests fail, and most of it has only been exercised by its tests and the one example level. The full list is under
+**State:** young. It drives, and there are editors for vehicles, wheels and engines. Its sounds are computed stand-ins so far, some tests fail, and most of it has only been exercised by its tests and the one example level. The full list is under
 [What does not work yet](#what-does-not-work-yet).
 
 ## Running it
@@ -119,6 +119,12 @@ behind it move evenly at frame rates other than the physics rate. It is shown up
 wheel's ray (green on the ground, red in the air), its contact, the load on it (blue) and the tire's force (magenta).
 A force as large as the vehicle's weight is 3 m long. Packaged games do not draw them.
 
+## Sound
+
+The engine loop of the `.vengine` file plays higher as the engine turns faster, as loud as its `sound.volume` curve says
+for the open throttle. The wheel's `skid_asset` loops while a tire is dragged over the ground, the gearbox's
+`shift_asset` plays as a gear goes in and the vehicle's `impact_asset` when it lands hard or loses or gains speed at once.
+
 ## The editors
 
 Double-click a `.vehicle`, `.vwheel` or `.vengine` file. All have undo, save and revert, and a strip along the bottom that drives a
@@ -180,7 +186,7 @@ Examples in [`examples_assets/examples`](examples_assets/examples):
 - **Wheels:** `road16`, `sport18`, `all_terrain17`, `low_rolling17`, `truck22`.
 - **Engines:** `small_petrol`, `sport_petrol`, `offroad_diesel`, `truck_diesel`, `electric_motor`.
 
-They name no meshes and no sounds. Units are SI unless a field says otherwise (RPM, degrees). +Y is up, a vehicle looks
+They name no meshes, and their sounds are computed stand-ins. Units are SI unless a field says otherwise (RPM, degrees). +Y is up, a vehicle looks
 along -Z and +X is its right.
 
 In snow, mud or sand that lies on the ground (`pulsar_treads::soft`), a wheel stands on what is solid under it, holds
@@ -201,7 +207,7 @@ the Extensions window says which is missing.
 | Physics | Moves the body, casts the wheel contacts, supplies the surface under each wheel. The vehicle is driven *inside* the physics steps, through `physics_api::drive` |
 | Meshes | Draws the body and the wheels |
 | Input | The player's actions (throttle, brake, steer, handbrake, shift, reset) and the mapping that ships with this plugin |
-| Audio | An audio source is added to the vehicle. **Nothing plays on it yet** |
+| Audio | The engine, skids, gears and hits are told to its voices (`audio_api`); the vehicle's Audio Source sets their bus, distances, volume and pitch |
 
 ## Settings
 
@@ -229,10 +235,10 @@ cargo test -p installed_plugins --test vehicles --test vehicles_bones --test veh
 
 ## What does not work yet
 
-- **No sound.** The files have fields for engine, shift, skid and impact sounds, and the component gets an audio source,
-  but nothing is played.
-- **The `.vehicle` editor is new** and has only been tried by its tests. Collision shapes cannot be rotated in it.
-- **No art.** The examples have no meshes or sounds.
+- **Simple sound.** The engine is one loop played higher and lower, so it sounds thin far from the speed it was
+  recorded at. NPCs do not hear vehicles.
+- **The `.vehicle` editor is new** and has not been tried by hand. Collision shapes cannot be rotated in it.
+- **No art.** The examples have no meshes, and their sounds are stand-ins.
 - **No multiplayer support.** Nothing decides which machine drives a vehicle or replicates it.
 - **Lightly verified.** Both component types are marked `unverified` in [`ledger.toml`](ledger.toml). In a running
   editor, the hatchback was driven from the keyboard with the throttle and the two editors above were opened and used.

@@ -9,6 +9,7 @@
     "power_rpm": 6800,
     "ratios": [3.8, 2.4, 1.75, 1.34, 1.07, 0.88],
     "reverse": [3.6],
+    "shift_asset": "plugins/Vehicles/examples/sounds/shift.wav",
     "shift_time": 0.15
   },
   "id": "7e1c0000-0002-4a00-9000-000000000002",
@@ -16,7 +17,11 @@
   "inertia": 0.22,
   "kind": "combustion",
   "red_line": 7200,
-  "sound": { "rpm": 3000, "sound_asset": "", "volume": [[0, 0.5], [1, 1]] },
+  "sound": {
+    "rpm": 3000,
+    "sound_asset": "plugins/Vehicles/examples/sounds/sport_petrol.wav",
+    "volume": [[0, 0.5], [1, 1]]
+  },
   "stall": 500,
   "torque": [[1000, 260], [2000, 390], [4500, 430], [6000, 410], [7200, 330]],
   "version": 1

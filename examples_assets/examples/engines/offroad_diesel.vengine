@@ -9,6 +9,7 @@
     "power_rpm": 3800,
     "ratios": [4.7, 2.85, 1.9, 1.38, 1, 0.74],
     "reverse": [4.2],
+    "shift_asset": "plugins/Vehicles/examples/sounds/shift.wav",
     "shift_time": 0.35
   },
   "id": "7e1c0000-0002-4a00-9000-000000000003",
@@ -16,7 +17,11 @@
   "inertia": 0.45,
   "kind": "combustion",
   "red_line": 4200,
-  "sound": { "rpm": 2000, "sound_asset": "", "volume": [[0, 0.5], [1, 1]] },
+  "sound": {
+    "rpm": 2000,
+    "sound_asset": "plugins/Vehicles/examples/sounds/offroad_diesel.wav",
+    "volume": [[0, 0.5], [1, 1]]
+  },
   "stall": 450,
   "torque": [[900, 280], [1800, 430], [2600, 420], [3400, 340], [4200, 250]],
   "version": 1

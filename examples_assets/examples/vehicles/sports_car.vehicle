@@ -61,6 +61,7 @@
   },
   "final_drive": 3.4,
   "id": "7e1c0000-0003-4a00-9000-000000000002",
+  "impact_asset": "plugins/Vehicles/examples/sounds/impact.wav",
   "inertia": [0, 0, 0],
   "layer": "Vehicle",
   "mass": 1450,

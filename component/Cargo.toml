@@ -13,6 +13,8 @@ editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
 vehicles_sim = { workspace = true }
 # What the files say.
 vehicles_assets = { workspace = true }
+# The voices its sounds are told to.
+audio_api = { workspace = true }
 # Bodies, rays and pushes inside a physics step (`physics_api::drive`).
 physics_api = { workspace = true }
 # Where the wheels press on the ground, for whoever shows it.
