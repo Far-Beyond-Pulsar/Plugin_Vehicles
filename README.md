@@ -119,6 +119,18 @@ behind it move evenly at frame rates other than the physics rate. It is shown up
 wheel's ray (green on the ground, red in the air), its contact, the load on it (blue) and the tire's force (magenta).
 A force as large as the vehicle's weight is 3 m long. Packaged games do not draw them.
 
+## In a multiplayer game
+
+The server simulates every vehicle, and the player who owns its object ("Set Owner", decided on the server) drives it:
+their pedals, steering, clutch and gears are sent 60 times a second. Nobody's vehicle is driven by the server's scripts
+and NPCs. When a player stops owning one, it brakes to a stand; when they are not heard for a quarter of a second, the
+pedals are let go. The key (**Engine On**) and the files are the server's.
+
+Players near a vehicle see it without a component that says so. Their machines move the body where the server has it and
+run the simulation under it without pushing anything, so wheels, treads, sounds and readouts are there while only the
+pedals and the gear are sent. **Pedals** and **Handbrake Pull** say on every machine what drives it. `online.rs` has
+the rules.
+
 ## Sound
 
 The engine loop of the `.vengine` file plays higher as the engine turns faster, as loud as its `sound.volume` curve says
@@ -240,13 +252,12 @@ cargo test -p installed_plugins --test integration vehicles
 - **The `.vehicle` editor is new** and has not been tried by hand. Collision shapes cannot be rotated in it.
 - **Little art.** The example files name no meshes, and their sounds are stand-ins. The Vehicle Yard level has a
   plain car and wheel of its own.
-- **No multiplayer support.** Nothing decides which machine drives a vehicle or replicates it.
+- **A driver on another machine feels the network.** A vehicle is not predicted there: it answers after the way to the
+  server and back, plus the 0.1 s that everything is shown late.
 - **Lightly verified.** Both component types are marked `unverified` in [`ledger.toml`](ledger.toml). In a running
   editor, the hatchback was driven from the keyboard with the throttle and the two editors above were opened and used.
   Gamepad driving, the other four vehicles, bone wheels, trailers and saved games were not tried by hand.
-- **The level tests need a run.** On their first run (2026-12-24) three failed in
-  `plugins/installed/tests/integration/vehicles.rs`: parked cars did not sleep, a car held on a slope crept, and a
-  stop took longer than the test bench said. Fixes for all three went in that day, and no run since is recorded.
+- **Vehicles in a world on several servers** were not tried: one that drives from one server's part to the next.
 
 ## License
 

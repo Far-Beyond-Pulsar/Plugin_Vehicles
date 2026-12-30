@@ -14,10 +14,12 @@ use std::sync::Arc;
 use audio_api::{Told, voices};
 use glam::{DQuat, DVec3, EulerRot, Vec3};
 use npcs_api::MoverHere;
-use physics_api::body::RigidBody;
+use physics_api::body::{BodyType, RigidBody};
 use physics_api::drive::BodyDriverHere;
+use pulsar_class::replication::{self, Replicated};
 use pulsar_events::EventHub;
 use pulsar_scene_model::attachments::{self, ComponentInstanceId, NewInstance};
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::hierarchy_transform::{world_transform_of, write_transforms};
 use pulsar_scene_model::world_ext::SceneWorldExt;
 use pulsar_scene_model::{Name, TransformValue};
@@ -39,6 +41,7 @@ use crate::events::{self, Happening};
 use crate::files::{self, Loaded, Order};
 use crate::input::Player;
 use crate::npc::NpcDriver;
+use crate::online::{self, Seat};
 use crate::problems::Problems;
 use crate::settings::{self, Settings};
 use crate::sound::{self, Sounds};
@@ -64,6 +67,11 @@ struct Car {
     waiting: bool,
     running: Option<Running>,
     sounds: Sounds,
+    seat: Seat,
+    /// The player on another machine who drives it.
+    driver: online::Driver,
+    /// How physics moved the body before it was only shown here.
+    was: Option<BodyType>,
 }
 
 struct Running {
@@ -154,7 +162,16 @@ fn begin_play(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
         waiting: true,
         running: None,
         sounds: Sounds::default(),
+        seat: Seat::Here,
+        driver: online::Driver::default(),
+        was: None,
     };
+    if replication::has_authority(world) {
+        // The players near it see it without a component that says so, and one
+        // of them may drive it.
+        world.insert(object, Replicated);
+        world.insert(object, Helm::default());
+    }
     let at = fleet
         .cars
         .partition_point(|car| car.instance.bits() < instance.bits());
@@ -191,6 +208,7 @@ fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
         world.remove::<Made>(car.instance);
     }
     release(world, &car);
+    simulate(world, &mut car);
     if fleet.home == Some(car.instance) {
         world.remove::<BodyDriverHere>(car.instance);
         world.remove::<MoverHere>(car.instance);
@@ -265,6 +283,10 @@ impl Fleet {
         view: Option<DVec3>,
         settings: &Settings,
     ) {
+        self.seat(car, world, seconds);
+        if matches!(car.seat, Seat::Theirs(_) | Seat::Shown) {
+            car.player.ignore();
+        }
         if !car.player.is_quiet() {
             let vehicle = world.get_mut::<VehicleComponent>(car.instance);
             let reset = vehicle.is_some_and(|mut vehicle| car.player.drive(&mut vehicle));
@@ -275,10 +297,18 @@ impl Fleet {
                 tracing::warn!("vehicles: `{}` cannot be put upright: {why}", car.name);
             }
         }
+        match car.seat {
+            Seat::Here | Seat::Theirs(_) => online::tell(world, car.instance),
+            Seat::Mine => online::ask(world, car.object, car.instance),
+            Seat::Shown => online::show(world, car.instance),
+        }
         let Some(vehicle) = world.get::<VehicleComponent>(car.instance) else {
             return;
         };
-        let wish = vehicle.wish();
+        let mut wish = vehicle.wish();
+        if !car.seat.simulates() {
+            wish.engaged = Some(vehicle.gear.clamp(-100, 100) as i8);
+        }
         let simple = vehicle.simulation_detail == SimulationDetail::Simple;
         let rays = simple || settings.rays_only;
         let revision = files::revision();
@@ -313,6 +343,46 @@ impl Fleet {
                 vehicle.kept.live = Some(running.link.clone());
             }
             self.show(car, world, hub, seconds, view, settings);
+        }
+    }
+
+    /// See who drives `car` now, and hear them if they play elsewhere.
+    fn seat(&mut self, car: &mut Car, world: &mut World, seconds: f32) {
+        let before = std::mem::replace(&mut car.seat, Seat::of(world, car.object));
+        if car.seat != before {
+            car.driver = online::Driver::default();
+            match car.seat {
+                // Who drove it has left it, and may have left the game.
+                Seat::Here | Seat::Theirs(_) if matches!(before, Seat::Theirs(_)) => {
+                    online::let_go(world, car.instance, 1.0);
+                }
+                // The feet were another one's until now.
+                Seat::Mine => {
+                    online::let_go(world, car.instance, 0.0);
+                    if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {
+                        vehicle.handbrake = 0.0;
+                    }
+                }
+                _ => {}
+            }
+            if let Some(running) = &car.running {
+                running.link.show_only(!car.seat.simulates());
+            }
+        }
+        if car.seat.simulates() {
+            simulate(world, car);
+        } else if car.was.is_none()
+            && let Some((bodies, body)) = body_of(world, car.object)
+        {
+            car.was = bodies.body_type.get(world, body).copied();
+            bodies.body_type.set(world, body, BodyType::Kinematic);
+        }
+        if let Seat::Theirs(player) = car.seat {
+            let (object, instance) = (car.object, car.instance);
+            let resets = car.driver.follow(world, object, instance, player, seconds);
+            if resets && let Err(why) = crate::component::set_upright(world, instance) {
+                tracing::warn!("vehicles: `{}` cannot be put upright: {why}", car.name);
+            }
         }
     }
 
@@ -430,6 +500,7 @@ impl Fleet {
         let driven = Driven::new(car.object, simulated);
         let link = driven.link.clone();
         link.ask(wish);
+        link.show_only(!car.seat.simulates());
         if let Some(old) = old {
             self.driver.replace(old.link, driven);
             show.follow(old.show, world);
@@ -490,7 +561,7 @@ impl Fleet {
             for happening in self.happened.drain(..) {
                 events::publish(hub, car.object, happening);
             }
-            tell(world, car.instance, &readout);
+            tell(world, car.instance, &readout, car.seat.simulates());
             // Taken in any case: what nobody listened to is over.
             let mut treads = std::mem::take(&mut self.treads);
             running.link.rolled(|wheel, rolled| {
@@ -526,13 +597,14 @@ impl Fleet {
     }
 }
 
-/// Write the readouts on the component, if they differ.
-fn tell(world: &mut World, instance: Entity, readout: &Readout) {
+/// Write the readouts on the component, if they differ. The gear is the word of
+/// the machine that simulates it.
+fn tell(world: &mut World, instance: Entity, readout: &Readout, simulates: bool) {
     let now = |vehicle: &VehicleComponent| {
         vehicle.speed == readout.speed
             && vehicle.forward_speed == readout.forward_speed
             && vehicle.rpm == to_rpm(readout.engine_speed)
-            && vehicle.gear == i32::from(readout.gear)
+            && (vehicle.gear == i32::from(readout.gear) || !simulates)
             && vehicle.is_shifting == readout.shifting
             && vehicle.grounded_wheels == readout.grounded_wheels as i32
             && vehicle.longitudinal_g == readout.acceleration.x
@@ -545,11 +617,22 @@ fn tell(world: &mut World, instance: Entity, readout: &Readout) {
         vehicle.speed = readout.speed;
         vehicle.forward_speed = readout.forward_speed;
         vehicle.rpm = to_rpm(readout.engine_speed);
-        vehicle.gear = i32::from(readout.gear);
+        if simulates {
+            vehicle.gear = i32::from(readout.gear);
+        }
         vehicle.is_shifting = readout.shifting;
         vehicle.grounded_wheels = readout.grounded_wheels as i32;
         vehicle.longitudinal_g = readout.acceleration.x;
         vehicle.lateral_g = readout.acceleration.y;
+    }
+}
+
+/// Have physics move the body of `car` as before it was only shown here.
+fn simulate(world: &mut World, car: &mut Car) {
+    if let Some(was) = car.was.take()
+        && let Some((bodies, body)) = body_of(world, car.object)
+    {
+        bodies.body_type.set(world, body, was);
     }
 }
 

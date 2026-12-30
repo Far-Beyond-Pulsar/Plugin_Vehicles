@@ -162,6 +162,11 @@ impl Player {
         now.reset
     }
 
+    /// What the player did is not for this vehicle: another player drives it.
+    pub fn ignore(&self) {
+        *self.heard.lock() = Heard::default();
+    }
+
     pub fn is_quiet(&self) -> bool {
         *self.heard.lock() == Heard::default()
     }
