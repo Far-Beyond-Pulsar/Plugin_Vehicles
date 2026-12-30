@@ -93,6 +93,11 @@ impl<A> NumberSpec<A> {
     }
 }
 
+/// A number input in an inspector row. Its buttons and unit leave the rest to
+/// the number, which must show five digits: less, and the input scrolls its
+/// first digit out of sight.
+const ROW_INPUT: f32 = 148.0;
+
 pub struct NumberField<A> {
     spec: NumberSpec<A>,
     input: Entity<InputState>,
@@ -232,7 +237,7 @@ impl<A: Asset> NumberField<A> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let input = self.input(doc, 118.0, window, cx);
+        let input = self.input(doc, ROW_INPUT, window, cx);
         let label = t!(self.spec.label, number = self.spec.number).to_string();
         row(label, marked, input, cx)
     }

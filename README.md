@@ -10,10 +10,10 @@ and steering. It finds its way over the navmesh of its body type, or goes straig
 
 ![The example car on the road of the Vehicle Yard level, driven from the keyboard](docs/images/driving.png)
 
-*The `vehicle_yard` example level while playing. The car is built from plain boxes and cylinders: the plugin ships no
-meshes.*
+*The `vehicle_yard` example level while playing. The plugin ships no meshes. The level now brings its own car and
+wheel; this picture is from before it did, with boxes and cylinders.*
 
-**State:** young. It drives, and there are editors for vehicles, wheels and engines. Its sounds are computed stand-ins so far, some tests fail, and most of it has only been exercised by its tests and the one example level. The full list is under
+**State:** young. It drives, and there are editors for vehicles, wheels and engines. Its sounds are computed stand-ins so far, and most of it has only been exercised by its tests and the one example level. The full list is under
 [What does not work yet](#what-does-not-work-yet).
 
 ## Running it
@@ -230,7 +230,7 @@ In Pulsar-Native:
 
 ```bash
 cargo test -p vehicles_sim -p vehicles_assets -p vehicles_component -p vehicles_editor -p vehicles_plugin
-cargo test -p installed_plugins --test vehicles --test vehicles_bones --test vehicles_package
+cargo test -p installed_plugins --test integration vehicles
 ```
 
 ## What does not work yet
@@ -238,18 +238,15 @@ cargo test -p installed_plugins --test vehicles --test vehicles_bones --test veh
 - **Simple sound.** The engine is one loop played higher and lower, so it sounds thin far from the speed it was
   recorded at. NPCs do not hear vehicles.
 - **The `.vehicle` editor is new** and has not been tried by hand. Collision shapes cannot be rotated in it.
-- **No art.** The examples have no meshes, and their sounds are stand-ins.
+- **Little art.** The example files name no meshes, and their sounds are stand-ins. The Vehicle Yard level has a
+  plain car and wheel of its own.
 - **No multiplayer support.** Nothing decides which machine drives a vehicle or replicates it.
 - **Lightly verified.** Both component types are marked `unverified` in [`ledger.toml`](ledger.toml). In a running
   editor, the hatchback was driven from the keyboard with the throttle and the two editors above were opened and used.
   Gamepad driving, the other four vehicles, bone wheels, trailers and saved games were not tried by hand.
-- **Three level tests fail** (`plugins/installed/tests/vehicles.rs`, first run on Windows, 2026-12-24; the other eleven
-  pass):
-  - parked cars do not go to sleep (100 of 100 still stepping after 6 s);
-  - with the brake held on a 15° slope the car creeps 16 cm in 10 s (the test allows 1 cm);
-  - a stop from 10 m/s in a level takes 8.3 m where the editors' test bench says 7.0 m.
-- **Small editor glitches.** Some number fields in the engine editor clip the first digit of four-digit values, and the
-  jump chart's last axis label can draw over the side panel.
+- **The level tests need a run.** On their first run (2026-12-24) three failed in
+  `plugins/installed/tests/integration/vehicles.rs`: parked cars did not sleep, a car held on a slope crept, and a
+  stop took longer than the test bench said. Fixes for all three went in that day, and no run since is recorded.
 
 ## License
 
