@@ -122,15 +122,15 @@ A force as large as the vehicle's weight is 3 m long. Packaged games do not draw
 ## In a multiplayer game
 
 The server simulates every vehicle, and the player who owns its object ("Set Owner", decided on the server) drives it:
-their pedals, steering, clutch and gears of every physics step are sent to it. Nobody's vehicle is driven by the server's scripts
-and NPCs. When a player stops owning one, it brakes to a stand; when they are not heard for a quarter of a second, the
-pedals are let go. The key (**Engine On**) and the files are the server's.
+their pedals, steering, clutch and gears of every physics step are sent to it. Nobody's vehicle is driven by the
+server's scripts and NPCs. When a player stops owning one, it brakes to a stand; when they are not heard for a quarter
+of a second, the pedals are let go. The key (**Engine On**) and the files are the server's.
 
 The driver does not wait for the server. Their own machine simulates the vehicle too, with the same pedals in the same
-steps, and the server answers with how the vehicle stood before each. Where that differs, the vehicle is moved by
-most of the difference within about 0.1 s, or by all of it at once when it is more than 3 m off. A vehicle that a joint holds (one with a trailer) or that
-is in a physics grid (aboard a ship) is not predicted: its driver sees it with the delay of the network. `course.rs`
-has the rules.
+steps, and the server answers with how the vehicle stood before each. Where that differs, the vehicle is moved by most
+of the difference within about 0.1 s, or by all of it at once when it is more than 3 m off. A vehicle that a joint
+holds (one with a trailer) or that is in a physics grid (aboard a ship) is not predicted: its driver sees it with the
+delay of the network. `course.rs` has the rules.
 
 Players near a vehicle see it without a component that says so. Their machines move the body where the server has it and
 run the simulation under it without pushing anything, so wheels, treads, sounds and readouts are there while only the
