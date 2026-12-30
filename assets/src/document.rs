@@ -54,7 +54,8 @@ pub trait Document: Serialize + DeserializeOwned {
     }
 }
 
-/// Numbers without a fraction written without one.
+/// Numbers without a fraction written without one, and names in alphabetical order. serde_json keeps one
+/// order or the other depending on what else is in the build, and a save must not move a file's lines.
 fn whole(value: Value) -> Value {
     match value {
         Value::Number(number) => match number.as_f64() {
@@ -64,7 +65,11 @@ fn whole(value: Value) -> Value {
             _ => Value::Number(number),
         },
         Value::Array(items) => Value::Array(items.into_iter().map(whole).collect()),
-        Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (k, whole(v))).collect()),
+        Value::Object(map) => {
+            let mut fields: Vec<_> = map.into_iter().map(|(k, v)| (k, whole(v))).collect();
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(fields.into_iter().collect())
+        }
         other => other,
     }
 }
