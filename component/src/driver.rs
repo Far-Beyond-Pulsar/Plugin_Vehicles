@@ -122,6 +122,8 @@ pub struct Shown {
     pub steps: u64,
     /// How long the last one was, seconds.
     pub seconds: f32,
+    /// Whether physics moves the body. Where it does not, nothing is heard.
+    pub simulated: bool,
     /// What to go on from ([`Vehicle::restore`]).
     pub state: VehicleState,
     pub readout: Readout,
@@ -168,6 +170,7 @@ impl Link {
         let mut shown = Shown {
             steps: 0,
             seconds: 0.0,
+            simulated: true,
             state: vehicle.state().clone(),
             readout: Readout {
                 gear: vehicle.state().gear.gear,
@@ -275,7 +278,10 @@ impl Driven {
     fn step(&mut self, step: &Step, inner_rate: f32, scene: &dyn StepScene) {
         self.pushes.clear();
         self.moving = false;
-        let Some(body) = scene.body(self.object) else {
+        let body = scene.body(self.object);
+        let simulated = body.as_ref().is_some_and(|b| b.motion == Motion::Dynamic);
+        self.link.shown.lock().simulated = simulated;
+        let Some(body) = body else {
             return;
         };
         // A resting vehicle whose brake is let go may roll away.

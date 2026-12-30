@@ -115,7 +115,8 @@ fn track(a: usize) -> Spec {
     let spec = NumberSpec::new(
         format!("axles[{a}].track"),
         "Vehicles.Vehicle.Track",
-        [0.0, 50.0, 0.05],
+        // Never nothing: the wheels of a track of zero cannot be told apart again.
+        [0.05, 50.0, 0.05],
         move |file: &VehicleFile| {
             let wheels = &file.axles.get(a)?.wheels;
             let most = wheels.iter().map(|w| w.mount[0].abs()).fold(0.0, f64::max);
@@ -126,7 +127,7 @@ fn track(a: usize) -> Spec {
                 for wheel in &mut axle.wheels {
                     let x = &mut wheel.mount[0];
                     if x.abs() > 1.0e-6 {
-                        *x = x.signum() * value * 0.5;
+                        *x = x.signum() * value.max(0.05) * 0.5;
                     }
                 }
             }
@@ -515,6 +516,11 @@ fn wheel_names(
         window,
         cx,
     );
+    // Asked once: an emptied field holds neither, and what is typed next belongs where the
+    // old name was.
+    let bone = place(doc.read(cx).value(), a, w)
+        .and_then(|p| p.part.as_ref())
+        .is_some_and(|p| p.bone.is_some());
     let part = Name::new(
         doc,
         format!("axles[{a}].wheels[{w}].part"),
@@ -526,7 +532,6 @@ fn wheel_names(
             let Some(place) = place_mut(file, a, w) else {
                 return;
             };
-            let bone = place.part.as_ref().is_some_and(|p| p.bone.is_some());
             let part = place.part.get_or_insert_with(PartData::default);
             let text = Some(text).filter(|text| !text.is_empty());
             if bone {
@@ -657,6 +662,8 @@ impl Inspector {
                 let axle = this.plan.read(cx).axle;
                 this.doc.update(cx, |doc, cx| {
                     doc.edit("Vehicles.Vehicle.Wheel", "", cx, |file| {
+                        // The last axle may have been removed since it was picked.
+                        let axle = axle.min(file.axles.len().saturating_sub(1));
                         if let Some(axle) = file.axles.get_mut(axle) {
                             axle.wheel = picked;
                         }

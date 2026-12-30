@@ -268,6 +268,9 @@ impl Fleet {
         if !car.player.is_quiet() {
             let vehicle = world.get_mut::<VehicleComponent>(car.instance);
             let reset = vehicle.is_some_and(|mut vehicle| car.player.drive(&mut vehicle));
+            if reset {
+                car.sounds.reset();
+            }
             if reset && let Err(why) = crate::component::set_upright(world, car.instance) {
                 tracing::warn!("vehicles: `{}` cannot be put upright: {why}", car.name);
             }
@@ -460,14 +463,14 @@ impl Fleet {
         let Some(running) = &mut car.running else {
             return;
         };
-        let (steps, step, readout) = running
+        let (steps, step, readout, simulated) = running
             .link
-            .look(|shown| (shown.steps, shown.seconds, shown.readout));
+            .look(|shown| (shown.steps, shown.seconds, shown.readout, shown.simulated));
         let new = steps - running.steps;
         if new > 0 {
             running.steps = steps;
             running.link.happened(&mut self.happened);
-            if self.heard {
+            if self.heard && simulated {
                 self.wheels.clear();
                 running
                     .link
@@ -496,6 +499,9 @@ impl Fleet {
             });
             pulsar_treads::press(world, treads.drain(..));
             self.treads = treads;
+        }
+        if !simulated {
+            car.sounds.end(car.instance, &mut self.told);
         }
         if self.heard {
             car.sounds.again(car.instance, seconds, &mut self.told);
