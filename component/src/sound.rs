@@ -30,6 +30,8 @@ const HITS: f32 = 2.5;
 const AT_ONCE: f32 = 30.0;
 /// What loops is told again this often, seconds.
 const AGAIN: f32 = 1.0;
+/// For how long after a reset a change of speed is not heard, seconds.
+const CALM: f32 = 0.25;
 
 /// What the last steps of a vehicle showed.
 pub(crate) struct Now<'a> {
@@ -54,6 +56,8 @@ pub(crate) struct Sounds {
     skid: Option<Loop>,
     speed: Option<f32>,
     since: f32,
+    /// Seconds in which a change of speed is no hit: the vehicle was just set upright.
+    calm: f32,
 }
 
 impl Sounds {
@@ -113,12 +117,19 @@ impl Sounds {
         }
         let changed = self.speed.replace(readout.speed);
         let changed = changed.map_or(0.0, |was| (readout.speed - was).abs());
-        if changed > HITS && changed > AT_ONCE * now.seconds {
+        let calm = self.calm > 0.0;
+        self.calm = (self.calm - now.seconds).max(0.0);
+        if !calm && changed > HITS && changed > AT_ONCE * now.seconds {
             landed = landed.max(changed / 12.0);
         }
         if landed > 0.0 {
             once(voice(on, IMPACT), &cues.impact, landed.min(1.0), told);
         }
+    }
+
+    /// The vehicle is put somewhere else: it stops at once without having hit anything.
+    pub fn reset(&mut self) {
+        self.calm = CALM;
     }
 
     /// `seconds` of the game went by.
