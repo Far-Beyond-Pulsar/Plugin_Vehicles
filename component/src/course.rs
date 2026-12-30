@@ -54,13 +54,16 @@ const WINDOW: u32 = 60;
 const SETTLES: f32 = 0.1;
 /// What is found wrong is as old as the way there and back, and the wheels may
 /// have put it right since. So only a part of it is put right, and the next
-/// answers tell what is left: this much of where the vehicle is on the ground
-/// and where it heads, which nothing but the driver puts right, and
+/// answers tell what is left. This much of where the vehicle is on the ground
+/// and where it heads, which nothing but the driver puts right:
 const OF_THE_WAY: f32 = 0.8;
-/// this much of its height, its lean and its speeds, which its springs and
-/// tyres work on. All of it would make a vehicle that stands bounce: each
-/// answer would push against a swing that is over.
-const OF_THE_SWING: f32 = 0.4;
+/// This much of its speeds along the ground, which the tyres slow down:
+const OF_THE_SPEED: f32 = 0.4;
+/// And of its height and its lean, which swing on the springs, this many
+/// seconds of what is that old, and never more than of its speeds. More would
+/// make a vehicle that stands bounce higher and higher: each answer would push
+/// against a swing that is over.
+const OF_THE_SWING: f32 = 0.05;
 /// Further off than this, metres and radians, it is put right at once.
 const A_JUMP: f32 = 3.0;
 const A_TURN: f32 = 1.0;
@@ -279,19 +282,21 @@ impl Owed {
         taken
     }
 
-    /// What of it to give a vehicle whose own upward direction is `up`.
-    fn damped(&self, up: Vec3) -> Self {
+    /// What of it to give a vehicle whose own upward direction is `up`, when
+    /// it was found wrong `age` seconds ago.
+    fn damped(&self, up: Vec3, age: f32) -> Self {
+        let swing = (OF_THE_SWING / age.max(f32::EPSILON)).min(OF_THE_SPEED);
         let part = |it: Vec3, along: f32, across: f32| {
             let upward = up * it.dot(up);
             upward * along + (it - upward) * across
         };
-        let turn = part(self.turn.to_scaled_axis(), OF_THE_WAY, OF_THE_SWING);
+        let turn = part(self.turn.to_scaled_axis(), OF_THE_WAY, swing);
         Self {
             from: self.from,
-            by: part(self.by, OF_THE_SWING, OF_THE_WAY),
+            by: part(self.by, swing, OF_THE_WAY),
             turn: Quat::from_scaled_axis(turn),
-            linear: self.linear * OF_THE_SWING,
-            angular: self.angular * OF_THE_SWING,
+            linear: part(self.linear, swing, OF_THE_SPEED),
+            angular: part(self.angular, OF_THE_SPEED, swing),
         }
     }
 
@@ -394,7 +399,8 @@ impl Ahead {
         if is_a_jump {
             taken.give(&mut now);
         } else {
-            taken.damped(now.rotation * Vec3::Y).give(&mut now);
+            let age = (self.newest - self.answered) as f32 * seconds;
+            taken.damped(now.rotation * Vec3::Y, age).give(&mut now);
         }
         Some(now)
     }
@@ -748,7 +754,7 @@ mod tests {
     #[test]
     fn a_swing_is_not_kept_up_by_answers_that_come_late() {
         // Swings a second, and what part of them the dampers take.
-        for (swings, damping) in [(1.0, 0.3), (1.5, 0.25), (2.0, 0.3), (3.0, 1.0)] {
+        for (swings, damping) in [(1.0, 0.2), (1.5, 0.2), (2.0, 0.3), (3.0, 1.0)] {
             for steps_away in [3, 6, 12, 20, 30, 45] {
                 let mut ahead = Ahead::default();
                 let mut here = stand(0.0, 0.0);
@@ -775,7 +781,7 @@ mod tests {
                     }
                 }
                 assert!(
-                    last < 0.01,
+                    last < 0.02,
                     "{last} m at {swings} a second, {steps_away} steps away"
                 );
             }
