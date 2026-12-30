@@ -743,6 +743,45 @@ mod tests {
         assert!(ahead.kept.len() < 30, "{}", ahead.kept.len());
     }
 
+    /// A car that stands on its springs on both machines, and swings on the
+    /// player's. However far the server is, that swing dies away.
+    #[test]
+    fn a_swing_is_not_kept_up_by_answers_that_come_late() {
+        // Swings a second, and what part of them the dampers take.
+        for (swings, damping) in [(1.0, 0.3), (1.5, 0.25), (2.0, 0.3), (3.0, 1.0)] {
+            for steps_away in [3, 6, 12, 20, 30, 45] {
+                let mut ahead = Ahead::default();
+                let mut here = stand(0.0, 0.0);
+                here.position.y = 0.05;
+                let mut last = 0.0_f64;
+                for step in 1..=900_u32 {
+                    if let Some(to) = ahead.correct(&here, STEP) {
+                        here = to;
+                    }
+                    ahead.play(asks(0.0), Some(here), Drive::default());
+                    let rate = swings * std::f32::consts::TAU;
+                    let pull = -rate * rate * here.position.y as f32;
+                    here.linear.y += (pull - 2.0 * damping * rate * here.linear.y) * STEP;
+                    here.position.y += f64::from(here.linear.y * STEP);
+                    if let Some(number) = step.checked_sub(steps_away).filter(|it| *it > 0) {
+                        ahead.hear(&Answer {
+                            number,
+                            stand: Some(stand(0.0, 0.0)),
+                            drive: Drive::default(),
+                        });
+                    }
+                    if step > 800 {
+                        last = last.max(here.position.y.abs());
+                    }
+                }
+                assert!(
+                    last < 0.01,
+                    "{last} m at {swings} a second, {steps_away} steps away"
+                );
+            }
+        }
+    }
+
     #[test]
     fn what_is_far_off_is_put_right_at_once() {
         let mut ahead = Ahead::default();

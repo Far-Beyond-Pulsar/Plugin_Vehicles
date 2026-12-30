@@ -127,8 +127,8 @@ and NPCs. When a player stops owning one, it brakes to a stand; when they are no
 pedals are let go. The key (**Engine On**) and the files are the server's.
 
 The driver does not wait for the server. Their own machine simulates the vehicle too, with the same pedals in the same
-steps, and the server answers with how the vehicle stood before each. Where that differs, the vehicle is moved there
-within about 0.1 s, or at once when it is more than 3 m off. A vehicle that a joint holds (one with a trailer) or that
+steps, and the server answers with how the vehicle stood before each. Where that differs, the vehicle is moved by
+most of the difference within about 0.1 s, or by all of it at once when it is more than 3 m off. A vehicle that a joint holds (one with a trailer) or that
 is in a physics grid (aboard a ship) is not predicted: its driver sees it with the delay of the network. `course.rs`
 has the rules.
 
