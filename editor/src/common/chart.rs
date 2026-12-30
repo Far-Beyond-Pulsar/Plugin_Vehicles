@@ -37,7 +37,9 @@ impl Axis {
     }
 
     fn marks(self) -> impl Iterator<Item = f32> {
-        let count = ((self.to - self.from) / self.step + 0.5).clamp(0.0, 40.0) as usize;
+        // Never past `to`: a time axis ends where its run does, between two marks,
+        // and a mark beyond it would be painted over the panel beside the chart.
+        let count = ((self.to - self.from) / self.step + 1.0e-3).clamp(0.0, 40.0) as usize;
         (0..=count).map(move |i| self.from + self.step * i as f32)
     }
 
@@ -204,6 +206,9 @@ mod tests {
         let axis = Axis::around(0.0, 0.0);
         assert!(axis.to > axis.from && axis.marks().count() < 8);
         assert_eq!(Axis::new(0.0, 0.5, 0.1).label(0.3), "0.3");
+        // An end between two marks: the last mark is the one before it.
+        let marks = Axis::new(0.0, 2.6, 1.0).marks().last();
+        assert_eq!(marks, Some(2.0));
     }
 
     #[::core::prelude::v1::test]
