@@ -11,16 +11,20 @@ use plugin_manager::{BuiltinEditorProvider, EditorContext};
 use rust_i18n::t;
 use ui::IconName;
 use ui::dock::PanelView;
-use vehicles_assets::{ENGINE_EXTENSION, EngineFile, WHEEL_EXTENSION, WheelFile};
+use vehicles_assets::{
+    ENGINE_EXTENSION, EngineFile, VEHICLE_EXTENSION, WHEEL_EXTENSION, WheelFile,
+};
 
 use crate::common::document::Asset;
 use crate::engine::{self, EngineEditor};
+use crate::vehicle::{self, VehicleEditor};
 use crate::wheel::{self, WheelEditor};
 
 pub const PROVIDER: &str = "vehicle-files";
 
 pub(crate) const WHEEL_ICON: IconName = IconName::Circle;
 pub(crate) const ENGINE_ICON: IconName = IconName::DashboardSpeed;
+pub(crate) const VEHICLE_ICON: IconName = IconName::Car;
 
 /// Opens the plugin's files. The root crate registers it.
 pub struct VehicleFilesProvider {
@@ -45,7 +49,22 @@ fn new_file<A: Asset>() -> serde_json::Value {
     serde_json::to_value(A::default()).unwrap_or_default()
 }
 
-const KINDS: [Kind; 2] = [
+/// A new `.vehicle` is a car that drives: the hatchback template.
+fn new_vehicle() -> serde_json::Value {
+    serde_json::to_value(vehicle::new_file()).unwrap_or_default()
+}
+
+const KINDS: [Kind; 3] = [
+    Kind {
+        file: "vehicle",
+        extension: VEHICLE_EXTENSION,
+        file_name: "Vehicles.Vehicle.FileType",
+        editor_name: "Vehicles.Vehicle.Editor",
+        editor: vehicle::EDITOR,
+        icon: VEHICLE_ICON,
+        color: 0x0060_A5FA,
+        new_file: new_vehicle,
+    },
     Kind {
         file: "vehicle_wheel",
         extension: WHEEL_EXTENSION,
@@ -112,8 +131,12 @@ impl BuiltinEditorProvider for VehicleFilesProvider {
     ) -> Result<Arc<dyn PanelView>, plugin_editor_api::PluginError> {
         let (root, undo) = (context.project_root.clone(), &context.services.undo);
         // By the file: a tab is restored with its path.
-        let is_engine = file.extension().is_some_and(|e| e == ENGINE_EXTENSION);
-        Ok(if is_engine {
+        let is = |wanted: &str| file.extension().is_some_and(|e| e == wanted);
+        let is_engine = is(ENGINE_EXTENSION);
+        Ok(if is(VEHICLE_EXTENSION) {
+            let origin = self.origin;
+            Arc::new(cx.new(|cx| VehicleEditor::new(file, root, Some(undo), origin, window, cx)))
+        } else if is_engine {
             Arc::new(cx.new(|cx| EngineEditor::new(file, root, Some(undo), window, cx)))
         } else {
             let origin = self.origin;

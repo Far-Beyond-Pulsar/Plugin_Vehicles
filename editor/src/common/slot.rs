@@ -38,6 +38,9 @@ pub fn open_button(id: impl Into<SharedString>, path: Option<PathBuf>) -> Button
         })
 }
 
+/// What the meshes plugin reads.
+pub const MESHES: [&str; 5] = ["mesh", "fbx", "gltf", "glb", "obj"];
+
 /// What the audio plugin reads.
 pub const SOUNDS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
 
