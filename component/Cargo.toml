@@ -25,6 +25,8 @@ engine_class_derive = { workspace = true }
 pulsar_reflection = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
+# Who a vehicle belongs to in a multiplayer game, and who simulates it.
+pulsar_class = { workspace = true }
 pulsar_scene_model = { workspace = true }
 pulsar_events = { workspace = true }
 pulsar_findings = { workspace = true }

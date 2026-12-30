@@ -13,9 +13,9 @@
 //! threads they were worked out.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Mat3, Vec3};
 use parking_lot::Mutex;
 use physics_api::drive::{BodyDriver, BodyState, Member, Motion, Step, StepPush, StepScene};
 use physics_api::world::{Filter, Hit, Placed, Ray, Shape};
@@ -122,7 +122,7 @@ pub struct Shown {
     pub steps: u64,
     /// How long the last one was, seconds.
     pub seconds: f32,
-    /// Whether physics moves the body. Where it does not, nothing is heard.
+    /// Whether the vehicle is simulated. Where it is not, nothing is heard.
     pub simulated: bool,
     /// What to go on from ([`Vehicle::restore`]).
     pub state: VehicleState,
@@ -160,6 +160,8 @@ impl Shown {
 pub struct Link {
     pub spec: Arc<VehicleSpec>,
     wish: Mutex<Wish>,
+    /// Another machine simulates it, and says where the body is.
+    is_shown: AtomicBool,
     shown: Mutex<Shown>,
 }
 
@@ -194,6 +196,7 @@ impl Link {
         Self {
             spec,
             wish: Mutex::default(),
+            is_shown: AtomicBool::new(false),
             shown: Mutex::new(shown),
         }
     }
@@ -201,6 +204,12 @@ impl Link {
     /// Asked for from the next frame's steps on.
     pub fn ask(&self, wish: Wish) {
         *self.wish.lock() = wish;
+    }
+
+    /// From the next step on it is only shown here, on a body that is put
+    /// where another machine has it, or it is simulated here again.
+    pub fn show_only(&self, is_shown: bool) {
+        self.is_shown.store(is_shown, Ordering::Relaxed);
     }
 
     /// Look at the last step. The simulation waits meanwhile: be brief.
@@ -246,6 +255,8 @@ pub struct Driven {
     pushes: Vec<StepPush>,
     /// It was simulated in the last step.
     moving: bool,
+    /// How a body that is put where it is seems to go.
+    seen: Seen,
 }
 
 impl Driven {
@@ -265,6 +276,7 @@ impl Driven {
             // Each wheel pushes the body and the ground, and the air pushes too.
             pushes: Vec::with_capacity(count * 2 + 1),
             moving: true,
+            seen: Seen::default(),
             vehicle,
         }
     }
@@ -279,15 +291,27 @@ impl Driven {
         self.pushes.clear();
         self.moving = false;
         let body = scene.body(self.object);
-        let simulated = body.as_ref().is_some_and(|b| b.motion == Motion::Dynamic);
-        self.link.shown.lock().simulated = simulated;
+        let is_shown = self.link.is_shown.load(Ordering::Relaxed);
+        let body = body.and_then(|body| match body.motion {
+            Motion::Dynamic => {
+                self.seen = Seen::default();
+                Some(body)
+            }
+            Motion::Moved if is_shown => {
+                Some(self.seen.follow(body, self.vehicle.spec(), step.seconds))
+            }
+            _ => None,
+        });
+        self.link.shown.lock().simulated = body.is_some();
         let Some(body) = body else {
             return;
         };
         // A resting vehicle whose brake is let go may roll away.
         let touched = self.wish != self.given;
-        let rests = body.asleep && self.vehicle.output().resting;
-        if body.motion != Motion::Dynamic || (rests && !touched) {
+        // One that is put where it is never sleeps.
+        let asleep = body.asleep || (body.motion == Motion::Moved && self.seen.rests());
+        let rests = asleep && self.vehicle.output().resting;
+        if rests && !touched {
             return;
         }
         self.moving = true;
@@ -324,14 +348,18 @@ impl Driven {
         };
         let output = self.vehicle.step(&step, &motion, &controls, &self.hits);
         let wake = touched || !output.resting;
-        push(
-            &body,
-            self.object,
-            output,
-            wake,
-            &self.ground,
-            &mut self.pushes,
-        );
+        // Where another machine simulates it, what it does to the body and the
+        // ground is done there.
+        if !is_shown {
+            push(
+                &body,
+                self.object,
+                output,
+                wake,
+                &self.ground,
+                &mut self.pushes,
+            );
+        }
         self.show(&body, step.seconds, weight);
     }
 
@@ -403,6 +431,52 @@ impl Driven {
                 happened.push(happening);
             }
         });
+    }
+}
+
+/// How long [`Seen`] takes to get most of the way to a new speed, seconds. The
+/// body is put on once a frame, so in single steps it stands or leaps.
+const STEADY: f32 = 0.1;
+/// Faster than this, m/s, nothing drives: it was put there.
+const A_JUMP: f32 = 180.0;
+/// Slower than this, m/s and rad/s, it is not seen to go.
+const UNSEEN: f32 = 0.01;
+
+/// How a body goes that is put where another machine has it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Seen {
+    linear: Vec3,
+    angular: Vec3,
+}
+
+impl Seen {
+    /// `body` as if it were simulated here: with its speed, and as heavy as
+    /// `spec` has it. One that is put somewhere weighs nothing, and has no
+    /// centre of mass of its own.
+    fn follow(&mut self, body: BodyState, spec: &VehicleSpec, seconds: f32) -> BodyState {
+        let part = 1.0 - (-seconds / STEADY).exp();
+        if body.linear.length() < A_JUMP {
+            self.linear = self.linear.lerp(body.linear, part);
+            self.angular = self.angular.lerp(body.angular, part);
+        }
+        if self.linear.length() < UNSEEN && self.angular.length() < UNSEEN {
+            *self = Self::default();
+        }
+        let axes = Mat3::from_quat(body.rotation);
+        let own = Mat3::from_diagonal(spec.body.inertia.recip());
+        let center = body.rotation * spec.body.center_of_mass;
+        BodyState {
+            center_of_mass: body.position + center.as_dvec3(),
+            linear: self.linear,
+            angular: self.angular,
+            mass: spec.body.mass,
+            inverse_inertia: axes * own * axes.transpose(),
+            ..body
+        }
+    }
+
+    fn rests(&self) -> bool {
+        self.linear == Vec3::ZERO && self.angular == Vec3::ZERO
     }
 }
 
@@ -674,6 +748,8 @@ mod tests {
         lies: Soft,
         /// It does not drift.
         still: bool,
+        /// The car is put where another machine has it.
+        put: bool,
     }
 
     const FAR: DVec3 = DVec3::new(1.0e6, 0.0, 0.0);
@@ -696,7 +772,13 @@ mod tests {
         fn body(&self, object: Entity) -> Option<BodyState> {
             let goes = if self.still { Vec3::ZERO } else { Vec3::X };
             let raft = (object == self.raft).then(|| state(FAR, goes));
-            raft.or_else(|| (object == self.car).then(|| state(FAR + DVec3::Y, Vec3::ZERO)))
+            let mut car = state(FAR + DVec3::Y, Vec3::ZERO);
+            if self.put {
+                // As physics has one that it does not move.
+                (car.motion, car.mass, car.center_of_mass) = (Motion::Moved, 0.0, DVec3::ZERO);
+                car.linear = Vec3::NEG_Z * 10.0;
+            }
+            raft.or_else(|| (object == self.car).then_some(car))
         }
         fn layers(&self, _names: &str) -> LayerMask {
             LayerMask::ALL
@@ -747,6 +829,7 @@ mod tests {
             swept: Mutex::default(),
             lies: Soft::default(),
             still: false,
+            put: false,
         }
     }
 
@@ -891,6 +974,33 @@ mod tests {
                     .waking(false),
             ]
         );
+    }
+
+    /// What another machine simulates rolls here and pushes nothing.
+    #[test]
+    fn a_vehicle_that_is_shown_turns_its_wheels() {
+        let mut scene = raft();
+        scene.put = true;
+        (scene.below, scene.still) = (0.4, true);
+        let spec = Arc::new(vehicles_sim::sample::hatchback());
+        let driver = VehicleDriver::default();
+        let driven = Driven::new(scene.car, Vehicle::new(spec.clone()).unwrap());
+        let link = driven.link.clone();
+        driver.join(driven);
+        let mut pushes = Vec::new();
+        let mut run = |steps: u64| {
+            driver.members(&mut Vec::new());
+            (0..steps).for_each(|index| driver.step(&step(index), &scene, &mut pushes));
+            link.look(|shown| (shown.simulated, shown.steps, shown.wheels[0].speed))
+        };
+        assert_eq!(run(5), (false, 0, 0.0), "nobody says where it is");
+        link.show_only(true);
+        let (simulated, steps, speed) = run(120);
+        assert!(simulated && steps == 120);
+        let rolls = speed * spec.wheels[0].radius;
+        assert!((rolls - 10.0).abs() < 1.0, "{rolls}");
+        assert_eq!(link.look(|shown| shown.readout.grounded_wheels), 4);
+        assert_eq!(pushes, []);
     }
 
     #[test]

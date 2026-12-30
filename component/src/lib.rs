@@ -8,6 +8,7 @@
 //!   (wheels: [`wheels`], happenings: [`events`]).
 //! - [`input`]: the player's actions.
 //! - `npc`: NPCs that drive (`npcs_api`), by [`autopilot`].
+//! - `online`: who drives in a multiplayer game, and what the others see.
 //! - [`problems`]: what the Problems panel says; [`settings`]: the project's.
 //!
 //! Bodies, colliders and rays are physics' (`physics_api`), meshes the meshes
@@ -26,6 +27,7 @@ pub mod events;
 pub mod files;
 pub mod input;
 mod npc;
+mod online;
 pub mod problems;
 pub mod session;
 pub mod settings;

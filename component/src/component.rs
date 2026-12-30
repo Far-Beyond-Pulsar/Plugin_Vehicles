@@ -14,6 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vehicles_sim::{VehicleState, WheelReadout};
 
 use crate::driver::Link;
+use crate::online::Seat;
 use crate::session;
 use crate::wish::Wish;
 
@@ -66,13 +67,13 @@ pub enum SimulationDetail {
 #[serde(default)]
 pub struct VehicleComponent {
     /// The vehicle: its axles, wheels, engine and handling.
-    #[property(category = "Vehicle")]
+    #[property(category = "Vehicle", replicated)]
     pub vehicle_asset: VehicleFilePath,
     /// Another engine than the vehicle's.
-    #[property(category = "Vehicle")]
+    #[property(category = "Vehicle", replicated)]
     pub engine_asset: EngineFilePath,
     /// Other wheels than the vehicle's, on every axle.
-    #[property(category = "Vehicle")]
+    #[property(category = "Vehicle", replicated)]
     pub wheel_asset: WheelFilePath,
     #[property(category = "Vehicle")]
     pub simulation_detail: SimulationDetail,
@@ -82,6 +83,8 @@ pub struct VehicleComponent {
     #[property(category = "Vehicle")]
     pub smooth_motion: bool,
 
+    // In a multiplayer game these are the word of the player whom the object
+    // belongs to, and of the server for nobody's (`online`).
     /// 0 to 1. With `automatic`, below 0 drives backwards: the vehicle brakes
     /// until it stands, then reverses.
     #[property(min = -1.0, max = 1.0, step = 0.01, category = "Driving")]
@@ -101,8 +104,9 @@ pub struct VehicleComponent {
     #[property(category = "Driving")]
     pub automatic: bool,
     /// The key. An engine that stalled starts when it is turned off and on,
-    /// with `automatic` also by the throttle.
-    #[property(category = "Driving")]
+    /// with `automatic` also by the throttle. In a multiplayer game the server
+    /// has it.
+    #[property(category = "Driving", replicated)]
     pub engine_on: bool,
     /// An NPC that stops driving it leaves the handbrake on. Off, it only
     /// brakes to a stand, and may roll away on a slope.
@@ -123,7 +127,7 @@ pub struct VehicleComponent {
     pub rpm: f32,
     /// 0 is neutral, -1 the first reverse gear.
     #[serde(skip)]
-    #[property(category = "Readouts")]
+    #[property(category = "Readouts", replicated)]
     pub gear: i32,
     #[serde(skip)]
     #[property(category = "Readouts")]
@@ -139,6 +143,15 @@ pub struct VehicleComponent {
     #[serde(skip)]
     #[property(category = "Readouts")]
     pub lateral_g: f32,
+    /// Throttle, brake and steering as they are where the vehicle is
+    /// simulated, whoever presses them: in a multiplayer game, on the server.
+    #[serde(skip)]
+    #[property(category = "Readouts", replicated)]
+    pub pedals: [f32; 3],
+    /// The handbrake, the same.
+    #[serde(skip)]
+    #[property(category = "Readouts", replicated)]
+    pub handbrake_pull: f32,
 
     /// What a saved game goes on from.
     #[serde(skip_serializing_if = "Kept::is_empty")]
@@ -169,6 +182,8 @@ impl Default for VehicleComponent {
             grounded_wheels: 0,
             longitudinal_g: 0.0,
             lateral_g: 0.0,
+            pedals: [0.0; 3],
+            handbrake_pull: 0.0,
             kept: Kept::default(),
         }
     }
@@ -197,6 +212,9 @@ pub struct Saved {
 pub struct Kept {
     pub saved: Saved,
     pub live: Option<Arc<Link>>,
+    /// How often the player here asked the server to put it back on its
+    /// wheels.
+    pub(crate) resets: u8,
 }
 
 impl Kept {
@@ -218,6 +236,7 @@ impl Clone for Kept {
         Self {
             saved: self.now(),
             live: None,
+            resets: self.resets,
         }
     }
 }
@@ -232,7 +251,7 @@ impl<'de> Deserialize<'de> for Kept {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(Self {
             saved: Saved::deserialize(deserializer)?,
-            live: None,
+            ..Self::default()
         })
     }
 }
@@ -255,6 +274,7 @@ impl VehicleComponent {
             engine_on: self.engine_on,
             automatic: self.automatic,
             gear: self.kept.saved.gear,
+            engaged: None,
         }
     }
 
@@ -467,6 +487,17 @@ const LIFT: f64 = 0.8;
 
 pub(crate) fn set_upright(world: &mut World, instance: Entity) -> Result<(), String> {
     let object = object_of(world, instance)?;
+    match Seat::of(world, object) {
+        Seat::Here | Seat::Theirs(_) => {}
+        // The server does it, and it is seen here.
+        Seat::Mine => {
+            if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(instance) {
+                vehicle.kept.resets = vehicle.kept.resets.wrapping_add(1);
+            }
+            return Ok(());
+        }
+        Seat::Shown => return Ok(()),
+    }
     let mut pose = world_transform_of(world, object).ok_or("the vehicle is nowhere")?;
     let ahead = session::rotation(&pose) * DVec3::NEG_Z;
     // Standing on its nose it looks up or down: any way will do.

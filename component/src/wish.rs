@@ -24,12 +24,23 @@ pub struct Wish {
     pub automatic: bool,
     /// Without `automatic`. `None`: the gear it is in.
     pub gear: Option<i8>,
+    /// The gear it is in on the machine that simulates it, where this one only
+    /// shows it.
+    pub engaged: Option<i8>,
 }
 
 impl Wish {
     /// The controls for the next step. From the wish and the vehicle's own
     /// state alone, so the same wishes drive the same way.
     pub fn controls(&self, vehicle: &Vehicle, forward_speed: f32) -> Controls {
+        let mut controls = self.own_controls(vehicle, forward_speed);
+        if let Some(gear) = self.engaged {
+            controls.selector = Selector::Gear(gear);
+        }
+        controls
+    }
+
+    fn own_controls(&self, vehicle: &Vehicle, forward_speed: f32) -> Controls {
         let state = vehicle.state();
         let mut controls = Controls {
             throttle: self.throttle,
