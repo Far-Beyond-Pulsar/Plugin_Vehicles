@@ -11,6 +11,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use audio_api::{Told, voices};
 use glam::{DQuat, DVec3, EulerRot, Vec3};
 use npcs_api::MoverHere;
 use physics_api::body::RigidBody;
@@ -30,7 +31,7 @@ use pulsar_world_registry::{
 use serde_json::{Value, json};
 use vehicles_assets::resolved::{BodyShape, BodyShapeKind, ResolvedVehicle};
 use vehicles_sim::engine::to_rpm;
-use vehicles_sim::{Readout, Vehicle, VehicleState};
+use vehicles_sim::{Readout, Vehicle, VehicleState, WheelReadout};
 
 use crate::component::{BODY_CLASS_NAME, SimulationDetail, VehicleComponent};
 use crate::driver::{Driven, Link, VehicleDriver};
@@ -40,6 +41,7 @@ use crate::input::Player;
 use crate::npc::NpcDriver;
 use crate::problems::Problems;
 use crate::settings::{self, Settings};
+use crate::sound::{self, Sounds};
 use crate::wheels::{self, Show};
 use crate::wish::Wish;
 
@@ -61,6 +63,7 @@ struct Car {
     /// The files asked for are not here yet.
     waiting: bool,
     running: Option<Running>,
+    sounds: Sounds,
 }
 
 struct Running {
@@ -85,6 +88,11 @@ pub struct Fleet {
     moves: Vec<(Entity, TransformValue)>,
     happened: Vec<Happening>,
     treads: Vec<Tread>,
+    /// What the vehicles sound like this frame, and the wheels it is heard of.
+    told: Vec<Told>,
+    wheels: Vec<WheelReadout>,
+    /// Somebody plays it.
+    heard: bool,
 }
 
 impl Fleet {
@@ -101,6 +109,9 @@ impl Fleet {
             moves: Vec::new(),
             happened: Vec::new(),
             treads: Vec::new(),
+            told: Vec::new(),
+            wheels: Vec::new(),
+            heard: false,
         }
     }
 }
@@ -142,6 +153,7 @@ fn begin_play(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
         revision: 0,
         waiting: true,
         running: None,
+        sounds: Sounds::default(),
     };
     let at = fleet
         .cars
@@ -164,7 +176,9 @@ fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
     let Some(at) = fleet.cars.iter().position(is_it) else {
         return;
     };
-    let car = fleet.cars.remove(at);
+    let mut car = fleet.cars.remove(at);
+    car.sounds.end(car.instance, &mut fleet.told);
+    voices::tell(world, &mut fleet.told);
     fleet.npcs.leave(car.instance);
     if let Some(running) = &car.running {
         fleet.driver.leave(running.link.clone());
@@ -217,11 +231,13 @@ impl Fleet {
         self.driver.set(&settings);
         crate::debug::set(settings.debug_draw);
         self.settle(world);
+        self.heard = !self.cars.is_empty() && voices::is_answered(world);
         let mut cars = std::mem::take(&mut self.cars);
         for car in &mut cars {
             self.sync(car, world, hub, seconds, view, &settings);
         }
         self.cars = cars;
+        voices::tell(world, &mut self.told);
         write_transforms(world, &self.moves);
         self.moves.clear();
     }
@@ -323,6 +339,7 @@ impl Fleet {
     }
 
     fn stop(&mut self, car: &mut Car, world: &mut World) {
+        car.sounds.end(car.instance, &mut self.told);
         if let Some(running) = car.running.take() {
             self.driver.leave(running.link.clone());
             running.show.end(world);
@@ -450,6 +467,23 @@ impl Fleet {
         if new > 0 {
             running.steps = steps;
             running.link.happened(&mut self.happened);
+            if self.heard {
+                self.wheels.clear();
+                running
+                    .link
+                    .look(|shown| self.wheels.extend_from_slice(&shown.wheels));
+                let now = sound::Now {
+                    readout: &readout,
+                    wheels: &self.wheels,
+                    happened: &self.happened,
+                    seconds: new as f32 * step,
+                };
+                let vehicle = &running.loaded.vehicle;
+                let engine = vehicle.engine_sound.as_ref();
+                let cues = &vehicle.cues;
+                car.sounds
+                    .hear(car.instance, engine, cues, &now, &mut self.told);
+            }
             for happening in self.happened.drain(..) {
                 events::publish(hub, car.object, happening);
             }
@@ -462,6 +496,9 @@ impl Fleet {
             });
             pulsar_treads::press(world, treads.drain(..));
             self.treads = treads;
+        }
+        if self.heard {
+            car.sounds.again(car.instance, seconds, &mut self.told);
         }
         if !running.show.advance(seconds, new, step) {
             return;

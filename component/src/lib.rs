@@ -15,9 +15,8 @@
 //! what a vehicle does. The plugin's root crate (`vehicles_plugin`) registers
 //! what is here.
 //!
-//! Nothing here makes a sound yet. What sound needs is there to read each
-//! frame: [`driver::Shown`] has the engine's speed and open throttle, and
-//! every wheel's load, slip and skid speed.
+//! What a vehicle sounds like is told to audio's voices (`sound`): the engine
+//! by speed and open throttle, skids, gears, landings and hits.
 
 pub mod autopilot;
 pub mod component;
@@ -30,6 +29,7 @@ mod npc;
 pub mod problems;
 pub mod session;
 pub mod settings;
+mod sound;
 pub mod wheels;
 pub mod wish;
 

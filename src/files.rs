@@ -33,6 +33,15 @@ const EXAMPLES: &[EmbeddedFile] = engine_fs::embedded_files!("examples_assets":
     "examples/engines/offroad_diesel.vengine",
     "examples/engines/truck_diesel.vengine",
     "examples/engines/electric_motor.vengine",
+    "examples/sounds/SOURCES.md",
+    "examples/sounds/small_petrol.wav",
+    "examples/sounds/sport_petrol.wav",
+    "examples/sounds/offroad_diesel.wav",
+    "examples/sounds/truck_diesel.wav",
+    "examples/sounds/electric_motor.wav",
+    "examples/sounds/skid.wav",
+    "examples/sounds/shift.wav",
+    "examples/sounds/impact.wav",
 );
 
 fn open(folder: PluginFolder) -> Arc<dyn FolderSource> {

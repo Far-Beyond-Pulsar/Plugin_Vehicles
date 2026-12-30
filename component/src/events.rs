@@ -154,8 +154,8 @@ const AIRBORNE_AFTER: f32 = 0.1;
 
 /// A tire skids from this fast over the ground, m/s, until it is back under
 /// the other: between them nothing is said, so no tire flickers.
-const SKIDS_FROM: f32 = 2.0;
-const SKIDS_UNTIL: f32 = 1.0;
+pub(crate) const SKIDS_FROM: f32 = 2.0;
+pub(crate) const SKIDS_UNTIL: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct WheelWatch {

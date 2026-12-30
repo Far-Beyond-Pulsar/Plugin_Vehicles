@@ -15,7 +15,11 @@
   "inertia": 0.05,
   "kind": "electric",
   "red_line": 14000,
-  "sound": { "rpm": 6000, "sound_asset": "", "volume": [[0, 0.5], [1, 1]] },
+  "sound": {
+    "rpm": 6000,
+    "sound_asset": "plugins/Vehicles/examples/sounds/electric_motor.wav",
+    "volume": [[0, 0.5], [1, 1]]
+  },
   "stall": 0,
   "torque": [[0, 310], [5000, 310], [8000, 195], [11000, 140], [14000, 105]],
   "version": 1
