@@ -14,6 +14,7 @@ use std::sync::Arc;
 use audio_api::{Told, voices};
 use glam::{DQuat, DVec3, EulerRot, Vec3};
 use npcs_api::MoverHere;
+use parking_lot::Mutex;
 use physics_api::body::{BodyType, RigidBody};
 use physics_api::drive::BodyDriverHere;
 use pulsar_class::replication::{self, Replicated};
@@ -36,6 +37,7 @@ use vehicles_sim::engine::to_rpm;
 use vehicles_sim::{Readout, Vehicle, VehicleState, WheelReadout};
 
 use crate::component::{BODY_CLASS_NAME, SimulationDetail, VehicleComponent};
+use crate::course::{Course, Side};
 use crate::driver::{Driven, Link, VehicleDriver};
 use crate::events::{self, Happening};
 use crate::files::{self, Loaded, Order};
@@ -68,8 +70,13 @@ struct Car {
     running: Option<Running>,
     sounds: Sounds,
     seat: Seat,
+    /// Its body goes where this machine's simulation pushes it: it is this
+    /// machine's word, or that of a player here who does not wait for it.
+    goes: bool,
     /// The player on another machine who drives it.
     driver: online::Driver,
+    /// What both of the machines that simulate it know of each other.
+    course: Arc<Mutex<Course>>,
     /// How physics moved the body before it was only shown here.
     was: Option<BodyType>,
 }
@@ -163,6 +170,8 @@ fn begin_play(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
         running: None,
         sounds: Sounds::default(),
         seat: Seat::Here,
+        goes: true,
+        course: Arc::default(),
         driver: online::Driver::default(),
         was: None,
     };
@@ -209,6 +218,7 @@ fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
     }
     release(world, &car);
     simulate(world, &mut car);
+    online::ask_no_more(world, car.object);
     if fleet.home == Some(car.instance) {
         world.remove::<BodyDriverHere>(car.instance);
         world.remove::<MoverHere>(car.instance);
@@ -283,7 +293,7 @@ impl Fleet {
         view: Option<DVec3>,
         settings: &Settings,
     ) {
-        self.seat(car, world, seconds);
+        self.seat(car, world);
         if matches!(car.seat, Seat::Theirs(_) | Seat::Shown) {
             car.player.ignore();
         }
@@ -299,14 +309,14 @@ impl Fleet {
         }
         match car.seat {
             Seat::Here | Seat::Theirs(_) => online::tell(world, car.instance),
-            Seat::Mine => online::ask(world, car.object, car.instance),
+            Seat::Mine => online::ask(world, car.object, car.instance, &car.course, car.goes),
             Seat::Shown => online::show(world, car.instance),
         }
         let Some(vehicle) = world.get::<VehicleComponent>(car.instance) else {
             return;
         };
         let mut wish = vehicle.wish();
-        if !car.seat.simulates() {
+        if !car.goes {
             wish.engaged = Some(vehicle.gear.clamp(-100, 100) as i8);
         }
         let simple = vehicle.simulation_detail == SimulationDetail::Simple;
@@ -347,10 +357,18 @@ impl Fleet {
     }
 
     /// See who drives `car` now, and hear them if they play elsewhere.
-    fn seat(&mut self, car: &mut Car, world: &mut World, seconds: f32) {
+    fn seat(&mut self, car: &mut Car, world: &mut World) {
         let before = std::mem::replace(&mut car.seat, Seat::of(world, car.object));
         if car.seat != before {
             car.driver = online::Driver::default();
+            car.course.lock().take(match car.seat {
+                Seat::Theirs(_) => Side::Follows,
+                Seat::Mine => Side::Ahead,
+                Seat::Here | Seat::Shown => Side::Alone,
+            });
+            if before == Seat::Mine {
+                online::ask_no_more(world, car.object);
+            }
             match car.seat {
                 // Who drove it has left it, and may have left the game.
                 Seat::Here | Seat::Theirs(_) if matches!(before, Seat::Theirs(_)) => {
@@ -365,11 +383,18 @@ impl Fleet {
                 }
                 _ => {}
             }
-            if let Some(running) = &car.running {
-                running.link.show_only(!car.seat.simulates());
-            }
         }
-        if car.seat.simulates() {
+        let goes = match car.seat {
+            Seat::Here | Seat::Theirs(_) => true,
+            Seat::Mine => car.running.is_some() && car.course.lock().ahead.goes(),
+            Seat::Shown => false,
+        };
+        if std::mem::replace(&mut car.goes, goes) != goes
+            && let Some(running) = &car.running
+        {
+            running.link.show_only(!goes);
+        }
+        if goes {
             simulate(world, car);
         } else if car.was.is_none()
             && let Some((bodies, body)) = body_of(world, car.object)
@@ -379,7 +404,9 @@ impl Fleet {
         }
         if let Seat::Theirs(player) = car.seat {
             let (object, instance) = (car.object, car.instance);
-            let resets = car.driver.follow(world, object, instance, player, seconds);
+            let resets = car
+                .driver
+                .follow(world, object, instance, player, &car.course);
             if resets && let Err(why) = crate::component::set_upright(world, instance) {
                 tracing::warn!("vehicles: `{}` cannot be put upright: {why}", car.name);
             }
@@ -497,10 +524,10 @@ impl Fleet {
             &mut self.problems,
         );
 
-        let driven = Driven::new(car.object, simulated);
+        let driven = Driven::on(car.object, simulated, car.course.clone());
         let link = driven.link.clone();
         link.ask(wish);
-        link.show_only(!car.seat.simulates());
+        link.show_only(!car.goes);
         if let Some(old) = old {
             self.driver.replace(old.link, driven);
             show.follow(old.show, world);
@@ -561,7 +588,7 @@ impl Fleet {
             for happening in self.happened.drain(..) {
                 events::publish(hub, car.object, happening);
             }
-            tell(world, car.instance, &readout, car.seat.simulates());
+            tell(world, car.instance, &readout, car.goes);
             // Taken in any case: what nobody listened to is over.
             let mut treads = std::mem::take(&mut self.treads);
             running.link.rolled(|wheel, rolled| {
@@ -598,7 +625,7 @@ impl Fleet {
 }
 
 /// Write the readouts on the component, if they differ. The gear is the word of
-/// the machine that simulates it.
+/// the machine that simulates it, not of one that only shows it.
 fn tell(world: &mut World, instance: Entity, readout: &Readout, simulates: bool) {
     let now = |vehicle: &VehicleComponent| {
         vehicle.speed == readout.speed
