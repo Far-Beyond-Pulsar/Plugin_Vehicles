@@ -9,6 +9,7 @@
 //! - [`input`]: the player's actions.
 //! - `npc`: NPCs that drive (`npcs_api`), by [`autopilot`].
 //! - `online`: who drives in a multiplayer game, and what the others see.
+//! - `course`: a vehicle that its player's machine simulates besides the server.
 //! - [`problems`]: what the Problems panel says; [`settings`]: the project's.
 //!
 //! Bodies, colliders and rays are physics' (`physics_api`), meshes the meshes
@@ -21,6 +22,7 @@
 
 pub mod autopilot;
 pub mod component;
+mod course;
 pub mod debug;
 pub mod driver;
 pub mod events;

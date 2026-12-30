@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use glam::{DVec3, Mat3, Vec3};
 use parking_lot::Mutex;
-use physics_api::drive::{BodyDriver, BodyState, Member, Motion, Step, StepPush, StepScene};
+use physics_api::drive::{BodyDriver, BodyState, Member, Motion, Place, Step, StepPush, StepScene};
 use physics_api::world::{Filter, Hit, Placed, Ray, Shape};
 use pulsar_scenedb::Entity;
 use pulsar_treads::soft::Foot;
@@ -30,7 +30,9 @@ use vehicles_sim::{
     Vehicle, VehicleSpec, VehicleState, WheelReadout,
 };
 
+use crate::course::{Answer, Course, Drive, Side, Stand};
 use crate::events::{Happening, Watch};
+use crate::online::Asks;
 use crate::settings::Settings;
 use crate::wish::Wish;
 
@@ -162,11 +164,13 @@ pub struct Link {
     wish: Mutex<Wish>,
     /// Another machine simulates it, and says where the body is.
     is_shown: AtomicBool,
+    /// How it goes when a player drives it over a network.
+    course: Arc<Mutex<Course>>,
     shown: Mutex<Shown>,
 }
 
 impl Link {
-    fn new(vehicle: &Vehicle) -> Self {
+    fn new(vehicle: &Vehicle, course: Arc<Mutex<Course>>) -> Self {
         let spec = vehicle.spec().clone();
         let count = spec.wheels.len();
         let mut shown = Shown {
@@ -197,6 +201,7 @@ impl Link {
             spec,
             wish: Mutex::default(),
             is_shown: AtomicBool::new(false),
+            course,
             shown: Mutex::new(shown),
         }
     }
@@ -261,11 +266,16 @@ pub struct Driven {
 
 impl Driven {
     pub fn new(object: Entity, vehicle: Vehicle) -> Self {
+        Self::on(object, vehicle, Arc::default())
+    }
+
+    /// One that goes on with what `course` has of it.
+    pub(crate) fn on(object: Entity, vehicle: Vehicle, course: Arc<Mutex<Course>>) -> Self {
         let count = vehicle.spec().wheels.len();
         let state = vehicle.state();
         Self {
             object,
-            link: Arc::new(Link::new(&vehicle)),
+            link: Arc::new(Link::new(&vehicle, course)),
             wish: Wish::default(),
             given: Wish::default(),
             reach: reach(vehicle.spec()),
@@ -287,10 +297,76 @@ impl Driven {
         old.link.happened(&mut self.link.shown.lock().happened);
     }
 
+    /// Where it has to be before the step, if the server had it elsewhere.
+    fn place(&self, step: &Step, scene: &dyn StepScene) -> Option<Place> {
+        let mut course = self.link.course.lock();
+        if course.side() != Side::Ahead {
+            return None;
+        }
+        let body = scene.body(self.object)?;
+        if body.motion != Motion::Dynamic {
+            return None;
+        }
+        let to = course.ahead.correct(&Stand::from(&body), step.seconds)?;
+        Some(Place {
+            object: self.object,
+            position: to.position,
+            rotation: to.rotation,
+            linear: to.linear,
+            angular: to.angular,
+        })
+    }
+
+    /// What is asked of it in the coming step, before which its body is `body`.
+    fn asked(&mut self, body: &BodyState, scene: &dyn StepScene) -> Wish {
+        let mut course = self.link.course.lock();
+        let course = &mut *course;
+        let is_dynamic = body.motion == Motion::Dynamic;
+        let drive = Drive::of(self.vehicle.state());
+        let asks = match course.side() {
+            Side::Alone => return self.wish,
+            Side::Ahead => {
+                if let Some(drive) = course.ahead.take_drive() {
+                    let mut state = self.vehicle.state().clone();
+                    drive.give(&mut state);
+                    self.vehicle.restore(&state);
+                }
+                course.ahead.tied = !scene.is_free(self.object);
+                let asks = Asks::of(&self.wish, course.resets);
+                let stand = is_dynamic.then(|| Stand::from(body));
+                course.ahead.play(asks, stand, drive);
+                asks
+            }
+            Side::Follows => {
+                let Some((number, asks)) = course.follow.play() else {
+                    return self.wish;
+                };
+                if let Some(number) = number {
+                    let is_free = is_dynamic && scene.is_free(self.object);
+                    course.answer = Some(Answer {
+                        number,
+                        stand: is_free.then(|| Stand::from(body)),
+                        drive,
+                    });
+                }
+                asks
+            }
+        };
+        Wish {
+            engine_on: self.wish.engine_on,
+            engaged: self.wish.engaged,
+            ..asks.wish()
+        }
+    }
+
     fn step(&mut self, step: &Step, inner_rate: f32, scene: &dyn StepScene) {
         self.pushes.clear();
         self.moving = false;
         let body = scene.body(self.object);
+        let wish = match &body {
+            Some(body) => self.asked(body, scene),
+            None => self.wish,
+        };
         let is_shown = self.link.is_shown.load(Ordering::Relaxed);
         let body = body.and_then(|body| match body.motion {
             Motion::Dynamic => {
@@ -307,7 +383,7 @@ impl Driven {
             return;
         };
         // A resting vehicle whose brake is let go may roll away.
-        let touched = self.wish != self.given;
+        let touched = wish != self.given;
         // One that is put where it is never sleeps.
         let asleep = body.asleep || (body.motion == Motion::Moved && self.seen.rests());
         let rests = asleep && self.vehicle.output().resting;
@@ -315,9 +391,9 @@ impl Driven {
             return;
         }
         self.moving = true;
-        self.given = self.wish;
+        self.given = wish;
         let motion = motion(&body);
-        let controls = self.wish.controls(&self.vehicle, motion.forward_speed());
+        let controls = wish.controls(&self.vehicle, motion.forward_speed());
         let filter = Filter {
             ignore: &[self.object],
             ..Filter::default()
@@ -696,6 +772,11 @@ impl BodyDriver for VehicleDriver {
                 reach: driven.reach,
             });
         }
+    }
+
+    fn place(&self, step: &Step, scene: &dyn StepScene, out: &mut Vec<Place>) {
+        let vehicles = self.vehicles.lock();
+        out.extend(vehicles.iter().filter_map(|it| it.place(step, scene)));
     }
 
     fn step(&self, step: &Step, scene: &dyn StepScene, out: &mut Vec<StepPush>) {

@@ -7,21 +7,22 @@
 //!
 //! - the owner's machine sends what they hold down ([`Asks`]) through the
 //!   object's [`Helm`], and the server presses the vehicle's pedals with it;
+//! - the owner does not wait for that: their machine simulates the vehicle too,
+//!   and puts right what the server had otherwise ([`crate::course`]);
 //! - the server tells everyone near where the vehicle is, as of any object,
 //!   and what its pedals and gear are (replicated properties);
-//! - every other machine moves the body there and runs the same simulation
+//! - every other player's machine moves the body there and runs the same simulation
 //!   under it without pushing anything, so wheels turn and steer, tires
 //!   squeal and engines sound without being sent.
 
+use parking_lot::Mutex;
 use pulsar_class::replication::{self, Copied, PlayerId};
 use pulsar_scene_model::helm::Helm;
 use pulsar_scenedb::{Entity, World};
 
 use crate::component::VehicleComponent;
-
-/// After so long without a word of who drives it, a vehicle's pedals are let
-/// go, seconds.
-const PATIENCE: f32 = 0.25;
+use crate::course::{Answer, Course};
+use crate::wish::Wish;
 
 /// What this machine has to do with a vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +31,7 @@ pub(crate) enum Seat {
     Here,
     /// It simulates it for this player on another machine, who drives.
     Theirs(PlayerId),
-    /// The player here drives it, and another machine simulates it.
+    /// The player here drives it, and the server decides how it goes.
     Mine,
     /// It shows what another machine simulates.
     Shown,
@@ -50,11 +51,6 @@ impl Seat {
             Some(player) if !is_local => Self::Theirs(player),
             _ => Self::Here,
         }
-    }
-
-    /// Whether its body goes where this machine's simulation pushes it.
-    pub fn simulates(self) -> bool {
-        matches!(self, Self::Here | Self::Theirs(_))
     }
 }
 
@@ -76,11 +72,10 @@ pub(crate) struct Asks {
 const NO_GEAR: i8 = i8::MIN;
 
 impl Asks {
-    const BYTES: usize = 10;
+    pub const BYTES: usize = 10;
 
-    pub fn of(vehicle: &VehicleComponent) -> Self {
-        let wish = vehicle.wish();
-        // `wish` keeps them in their range.
+    /// Of a [`VehicleComponent::wish`], which is in range.
+    pub fn of(wish: &Wish, resets: u8) -> Self {
         let whole = |value: f32| (value * f32::from(i16::MAX)).round() as i16;
         let pedal = |value: f32| (value * f32::from(u8::MAX)).round() as u8;
         Self {
@@ -91,7 +86,7 @@ impl Asks {
             clutch: pedal(wish.clutch),
             automatic: wish.automatic,
             gear: wish.gear,
-            resets: vehicle.kept.resets,
+            resets,
         }
     }
 
@@ -142,17 +137,34 @@ impl Asks {
         })
     }
 
-    fn press(&self, vehicle: &mut VehicleComponent) {
+    /// What a vehicle is asked by these, on every machine the same. The key is
+    /// not theirs.
+    pub fn wish(&self) -> Wish {
         let whole = |value: i16| (f32::from(value) / f32::from(i16::MAX)).max(-1.0);
         let pedal = |value: u8| f32::from(value) / f32::from(u8::MAX);
-        vehicle.throttle = whole(self.throttle);
-        vehicle.steer = whole(self.steer);
-        vehicle.brake = pedal(self.brake);
-        vehicle.handbrake = pedal(self.handbrake);
-        vehicle.clutch = pedal(self.clutch);
-        vehicle.automatic = self.automatic;
-        if let Some(gear) = self.gear {
-            vehicle.kept.saved.gear = Some(gear);
+        Wish {
+            throttle: whole(self.throttle),
+            brake: pedal(self.brake),
+            steer: whole(self.steer),
+            handbrake: pedal(self.handbrake),
+            clutch: pedal(self.clutch),
+            automatic: self.automatic,
+            gear: self.gear,
+            engine_on: false,
+            engaged: None,
+        }
+    }
+
+    fn press(&self, vehicle: &mut VehicleComponent) {
+        let wish = self.wish();
+        vehicle.throttle = wish.throttle;
+        vehicle.steer = wish.steer;
+        vehicle.brake = wish.brake;
+        vehicle.handbrake = wish.handbrake;
+        vehicle.clutch = wish.clutch;
+        vehicle.automatic = wish.automatic;
+        if wish.gear.is_some() {
+            vehicle.kept.saved.gear = wish.gear;
         }
     }
 }
@@ -160,22 +172,23 @@ impl Asks {
 /// What a server knows of the player who drives a vehicle.
 #[derive(Debug, Default)]
 pub(crate) struct Driver {
-    /// What they asked last; `None`: nothing yet.
+    /// What was played last of what they ask; `None`: they are not heard.
     last: Option<Asks>,
-    /// Since then, seconds.
-    silence: f32,
+    /// [`Asks::resets`] as they last said.
+    resets: Option<u8>,
 }
 
 impl Driver {
-    /// Press the pedals of the vehicle `instance` on `object` as the player
-    /// who drives it asks. Whether they ask to be put back on the wheels.
+    /// Hand what the `player` who drives the vehicle `instance` on `object`
+    /// asks to the simulation, by `course`, and show on its pedals what that
+    /// plays. Whether they ask to be put back on the wheels.
     pub fn follow(
         &mut self,
         world: &mut World,
         object: Entity,
         instance: Entity,
         player: PlayerId,
-        seconds: f32,
+        course: &Mutex<Course>,
     ) -> bool {
         let is_new = |helm: &Helm| helm.has_news();
         let heard = if world.get::<Helm>(object).is_some_and(is_new) {
@@ -185,26 +198,34 @@ impl Driver {
         } else {
             None
         };
-        // What the one before them said last may come late.
-        let heard = heard.filter(|(from, _)| *from == player);
-        let Some(asks) = heard.and_then(|(_, bytes)| Asks::from_bytes(&bytes)) else {
-            let before = self.silence;
-            self.silence += seconds;
+        let (playing, answer) = {
+            let mut course = course.lock();
+            // What the one before them said last may come late.
+            if let Some((_, bytes)) = heard.filter(|(from, _)| *from == player) {
+                course.follow.hear(&bytes);
+            }
+            (course.follow.playing(), course.answer.take())
+        };
+        if let Some(answer) = answer
+            && let Some(mut helm) = world.get_mut::<Helm>(object)
+        {
+            helm.answer(&answer.to_bytes());
+        }
+        let before = std::mem::replace(&mut self.last, playing);
+        let Some(asks) = playing else {
             // Once: a script of the server may press them after that.
-            if before <= PATIENCE && self.silence > PATIENCE && self.last.is_some() {
+            if before.is_some() {
                 let_go(world, instance, 0.0);
             }
             return false;
         };
-        let returns = self.silence > PATIENCE;
-        self.silence = 0.0;
-        let before = self.last.replace(asks);
-        if (returns || before != Some(asks))
+        if before != Some(asks)
             && let Some(mut vehicle) = world.get_mut::<VehicleComponent>(instance)
         {
             asks.press(&mut vehicle);
         }
-        before.is_some_and(|before| before.resets != asks.resets)
+        let before = self.resets.replace(asks.resets);
+        before.is_some_and(|before| before != asks.resets)
     }
 }
 
@@ -260,26 +281,62 @@ pub(crate) fn show(world: &mut World, instance: Entity) {
     }
 }
 
-/// Send what the player here asks of the vehicle `instance` on `object`.
-pub(crate) fn ask(world: &mut World, object: Entity, instance: Entity) {
-    let Some(vehicle) = world.get::<VehicleComponent>(instance) else {
-        return;
-    };
-    let asks = Asks::of(vehicle).to_bytes();
+/// Send what the player here asks of the vehicle `instance` on `object`, and
+/// hear how it goes on the server. `is_ahead`: it is simulated here too, by
+/// `course`, and does not wait for that.
+pub(crate) fn ask(
+    world: &mut World,
+    object: Entity,
+    instance: Entity,
+    course: &Mutex<Course>,
+    is_ahead: bool,
+) {
+    let resets = world
+        .get::<VehicleComponent>(instance)
+        .map_or(0, |vehicle| vehicle.kept.resets);
     if world.get::<Helm>(object).is_none() {
         world.insert(object, Helm::default());
     }
-    let same = |helm: &Helm| helm.asks() == asks;
+    let answered = |helm: &Helm| helm.is_answered();
+    let answer = if world.get::<Helm>(object).is_some_and(answered) {
+        world
+            .get_mut::<Helm>(object)
+            .and_then(|mut helm| helm.take_answer())
+    } else {
+        None
+    };
+    let asks = {
+        let mut course = course.lock();
+        course.resets = resets;
+        if let Some(answer) = answer.and_then(|bytes| Answer::from_bytes(&bytes)) {
+            course.ahead.hear(&answer);
+        }
+        course.ahead.to_bytes()
+    };
+    let same = |helm: &Helm| helm.asks() == asks && helm.is_ahead() == is_ahead;
     if !world.get::<Helm>(object).is_some_and(same)
         && let Some(mut helm) = world.get_mut::<Helm>(object)
     {
         helm.ask(&asks);
+        helm.go_ahead(is_ahead);
+    }
+}
+
+/// The player here does not drive what is on `object` any more.
+pub(crate) fn ask_no_more(world: &mut World, object: Entity) {
+    let asks = |helm: &Helm| helm.is_ahead() || !helm.asks().is_empty();
+    if world.get::<Helm>(object).is_some_and(asks)
+        && let Some(mut helm) = world.get_mut::<Helm>(object)
+    {
+        helm.ask(&[]);
+        helm.go_ahead(false);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::course::{Ahead, Drive};
 
     const ANN: PlayerId = 1;
 
@@ -303,7 +360,7 @@ mod tests {
             ..VehicleComponent::default()
         };
         held.kept.saved.gear = Some(-1);
-        let asks = Asks::from_bytes(&Asks::of(&held).to_bytes()).unwrap();
+        let asks = Asks::from_bytes(&Asks::of(&held.wish(), 0).to_bytes()).unwrap();
         let mut car = VehicleComponent::default();
         asks.press(&mut car);
         let (here, there) = (held.wish(), car.wish());
@@ -343,35 +400,41 @@ mod tests {
     fn a_driver_who_is_not_heard_lets_go() {
         let (mut world, object, instance) = world();
         let mut driver = Driver::default();
+        // Each of the players has it on their own machine.
+        let mut courses = [Ahead::default(), Ahead::default()];
+        let there = Mutex::<Course>::default();
         let mut number = 0;
+        // They say it, the simulation plays it, and the game looks at that.
         let mut say = |world: &mut World, from: PlayerId, throttle: f32, resets: u8| {
-            let mut held = VehicleComponent {
+            let held = VehicleComponent {
                 throttle,
                 ..VehicleComponent::default()
             };
-            held.kept.resets = resets;
+            let here = &mut courses[usize::from(from != ANN)];
+            here.play(Asks::of(&held.wish(), resets), None, Drive::default());
             number += 1;
             let mut helm = world.get_mut::<Helm>(object).unwrap();
-            helm.hear(from, number, Asks::of(&held).to_bytes().to_vec());
+            helm.hear(from, number, here.to_bytes());
+            drop(helm);
+            driver.follow(world, object, instance, ANN, &there);
+            there.lock().follow.play();
+            driver.follow(world, object, instance, ANN, &there)
         };
         let throttle = |world: &World| world.get::<VehicleComponent>(instance).unwrap().throttle;
 
         // What they asked before the server knew them is no wish to be reset.
-        say(&mut world, ANN, 1.0, 3);
-        assert!(!driver.follow(&mut world, object, instance, ANN, 0.016));
+        assert!(!say(&mut world, ANN, 1.0, 3));
         assert_eq!(throttle(&world), 1.0);
-        say(&mut world, ANN, 1.0, 4);
-        assert!(driver.follow(&mut world, object, instance, ANN, 0.016));
-        say(&mut world, 2, 0.5, 0);
-        assert!(!driver.follow(&mut world, object, instance, ANN, 0.016));
+        assert!(say(&mut world, ANN, 1.0, 4));
+        assert!(!say(&mut world, 2, 0.5, 0));
         assert_eq!(throttle(&world), 1.0, "somebody else's word");
 
         for _ in 0..20 {
-            driver.follow(&mut world, object, instance, ANN, 0.016);
+            there.lock().follow.play();
         }
+        assert!(!say(&mut world, 2, 0.5, 0));
         assert_eq!(throttle(&world), 0.0);
-        say(&mut world, ANN, 1.0, 4);
-        driver.follow(&mut world, object, instance, ANN, 0.016);
+        assert!(!say(&mut world, ANN, 1.0, 4));
         assert_eq!(throttle(&world), 1.0, "they are back");
     }
 

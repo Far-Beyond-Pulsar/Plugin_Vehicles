@@ -489,7 +489,7 @@ pub(crate) fn set_upright(world: &mut World, instance: Entity) -> Result<(), Str
     let object = object_of(world, instance)?;
     match Seat::of(world, object) {
         Seat::Here | Seat::Theirs(_) => {}
-        // The server does it, and it is seen here.
+        // The server does it, and says so.
         Seat::Mine => {
             if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(instance) {
                 vehicle.kept.resets = vehicle.kept.resets.wrapping_add(1);
