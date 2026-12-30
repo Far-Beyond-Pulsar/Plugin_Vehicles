@@ -17,12 +17,10 @@ use super::WheelEditor;
 use crate::common::chrome::{findings_at, section};
 use crate::common::document::{Asset as _, Document};
 use crate::common::fields::{self, NumberField, NumberSpec, note, row, wide_row};
-use crate::common::slot::{AssetSlot, SOUNDS, open_button};
+use crate::common::slot::{AssetSlot, MESHES, SOUNDS, open_button};
 
 type Doc = Entity<Document<WheelFile>>;
 type Field = NumberField<WheelFile>;
-
-const MESHES: [&str; 5] = ["mesh", "fbx", "gltf", "glb", "obj"];
 
 /// The fields of one surface, by its name in the file.
 struct SurfaceFields {

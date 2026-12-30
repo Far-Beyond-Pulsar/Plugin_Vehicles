@@ -9,17 +9,20 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, point, px, size,
 };
 use ui::dock::Panel;
-use vehicles_assets::{EngineFile, Files as _, WheelFile};
+use vehicles_assets::{EngineFile, Files as _, VehicleFile, WheelFile};
 
 use crate::common::bench::{Bench, TestCar};
 use crate::common::document::{Asset, Document};
 use crate::common::project::Example;
 use crate::common::words;
 use crate::engine::{self, EngineEditor, Handle};
+use crate::vehicle::plan::What;
+use crate::vehicle::{VehicleEditor, View as VehicleView, start_from};
 use crate::wheel::{View, Way, WheelEditor};
 
 const WHEEL: &str = "examples/wheels/road16.vwheel";
 const ENGINE: &str = "examples/engines/small_petrol.vengine";
+const VEHICLE: &str = "examples/vehicles/hatchback.vehicle";
 
 fn draw(cx: &mut VisualTestContext) {
     for _ in 0..2 {
@@ -108,6 +111,19 @@ fn open_engine(
     })
 }
 
+fn open_vehicle(
+    cx: &mut TestAppContext,
+    width: f32,
+) -> (Open<VehicleEditor>, &mut VisualTestContext) {
+    show(
+        cx,
+        width,
+        VEHICLE,
+        |_| (),
+        |path, window, cx| VehicleEditor::new(path, None, None, "tests", window, cx),
+    )
+}
+
 fn write(path: &Path, file: &serde_json::Value) {
     engine_fs::virtual_fs::write_file(path, file.to_string().as_bytes()).unwrap();
 }
@@ -143,6 +159,18 @@ impl Editor for EngineEditor {
     type File = EngineFile;
 
     fn doc(&self) -> &Entity<Document<EngineFile>> {
+        &self.doc
+    }
+
+    fn bench(&self) -> &Entity<Bench> {
+        &self.bench
+    }
+}
+
+impl Editor for VehicleEditor {
+    type File = VehicleFile;
+
+    fn doc(&self) -> &Entity<Document<VehicleFile>> {
         &self.doc
     }
 
@@ -530,4 +558,82 @@ fn gears_come_and_go_and_a_motor_has_no_idle(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("field-idle").is_none());
     open.settle(cx);
     assert!(!open.said(cx).1.is_empty(), "a motor drives too");
+}
+
+#[gpui::test]
+fn a_vehicle_is_edited_driven_again_undone_and_saved(cx: &mut TestAppContext) {
+    let (open, cx) = open_vehicle(cx, 1200.0);
+    open.settle(cx);
+    let (_, first) = open.said(cx);
+    assert!(!open.dirty(cx));
+    assert!(cx.debug_bounds("vehicle-finding").is_none());
+
+    open.edit(cx, |file| file.mass = 2400.0);
+    open.settle(cx);
+    let (before, now) = open.said(cx);
+    assert_eq!(before, first);
+    assert_ne!(now, first, "twice the mass corners differently");
+
+    click(cx, "undo");
+    open.settle(cx);
+    assert_eq!(open.value(cx).mass, 1150.0);
+    assert!(!open.dirty(cx));
+
+    click(cx, "redo");
+    click(cx, "save");
+    until(cx, "saved", |cx| !open.dirty(cx));
+    assert_eq!(open.on_disk()["mass"], 2400);
+}
+
+#[gpui::test]
+fn a_wheel_is_dragged_and_its_partner_mirrors_it(cx: &mut TestAppContext) {
+    let (open, cx) = open_vehicle(cx, 1200.0);
+    open.settle(cx);
+    let front_left = What::Wheel { axle: 0, wheel: 0 };
+    let from = open.editor.read_with(cx, |editor, cx| {
+        let handles = editor.plan.read(cx).handles(cx);
+        let found = handles
+            .into_iter()
+            .find(|(h, _)| h.what == front_left && !h.side);
+        found.unwrap().1
+    });
+    drag(cx, from, from + point(px(-20.0), px(10.0)));
+    let wheels = open.value(cx).axles[0].wheels.clone();
+    assert!(wheels[0].mount[2] < -1.25, "further ahead");
+    assert_eq!(wheels[1].mount[2], wheels[0].mount[2]);
+    assert_eq!(wheels[1].mount[0], -wheels[0].mount[0]);
+    click(cx, "undo");
+    assert_eq!(
+        open.value(cx).axles[0].wheels[0].mount,
+        [-0.74, 0.31, -1.25]
+    );
+}
+
+#[gpui::test]
+fn an_axle_and_a_template_are_one_step_each(cx: &mut TestAppContext) {
+    let (open, cx) = open_vehicle(cx, 1200.0);
+    open.settle(cx);
+    click(cx, "add-axle-0");
+    assert_eq!(open.value(cx).axles.len(), 3);
+    click(cx, "undo");
+    assert_eq!(open.value(cx).axles.len(), 2);
+
+    let doc = open.editor.read_with(cx, |editor, _| editor.doc.clone());
+    let id = open.value(cx).id;
+    doc.update(cx, |doc, cx| start_from(doc, 5, cx));
+    draw(cx);
+    let trailer = open.value(cx);
+    assert!(trailer.engine.is_none() && trailer.axles.len() == 1);
+    assert_eq!(trailer.id, id);
+    open.settle(cx);
+    click(cx, "undo");
+    assert!(open.value(cx).engine.is_some());
+
+    open.editor
+        .update(cx, |editor, cx| editor.show_view(VehicleView::Size, cx));
+    draw(cx);
+    let visible = open
+        .editor
+        .read_with(cx, |editor, cx| editor.viewport.read(cx).is_visible());
+    assert!(visible);
 }

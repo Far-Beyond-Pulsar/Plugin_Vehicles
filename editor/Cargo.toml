@@ -3,7 +3,7 @@ name = "vehicles_editor"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Vehicles (pulsar.vehicles): the editors of its files (`.vwheel` so far). The plugin's root registers them behind `editor`"
+description = "Vehicles (pulsar.vehicles): the editors of its files (`.vehicle`, `.vwheel`, `.vengine`). The plugin's root registers them behind `editor`"
 
 [dependencies]
 # The files, and the simulation that answers what a change did.
