@@ -70,7 +70,7 @@ pub mod wheel;
 
 pub use spec::{Curve, SpecError, SurfaceIndex, VehicleSpec};
 pub use state::{
-    BodyImpulse, BodyMotion, Controls, Probe, ProbeHit, ProbeShape, Readout, Selector, SoftGround, Step,
-    StepOutput, VehicleState, WheelReadout,
+    BodyImpulse, BodyMotion, Controls, Probe, ProbeHit, ProbeShape, Readout, Selector, SoftGround,
+    Step, StepOutput, VehicleState, WheelReadout,
 };
 pub use step::Vehicle;

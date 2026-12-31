@@ -20,7 +20,7 @@ physics_api = { workspace = true }
 # Where the wheels press on the ground, for whoever shows it.
 pulsar_treads = { workspace = true }
 # NPCs that drive: the NPC plugin's movement contract (`pulsar.npcs.movement`).
-npcs_api = { path = "../../npcs/api" }
+npcs_api = { workspace = true }
 engine_class_derive = { workspace = true }
 pulsar_reflection = { workspace = true }
 pulsar_scenedb = { workspace = true }
@@ -36,7 +36,7 @@ engine_state = { workspace = true }
 # Bones that show wheels: the pose access, and the names in a skeleton file.
 helio_component = { workspace = true }
 skeletal_assets = { workspace = true }
-rayon = "1"
+rayon = { workspace = true }
 gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 glam = { workspace = true }
