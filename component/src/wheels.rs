@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::{PI, TAU};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use glam::{DMat4, DQuat, DVec3, Mat4, Quat, Vec3};
 use helio_component::skinning::{SkeletalPoseAccess, mesh_pose_access, skeletal_pose_access};
@@ -478,7 +478,7 @@ impl Skin {
         };
         if self.ids.is_none() {
             let reading = self.reading.get_or_insert_with(|| files::bone_ids(mesh));
-            self.ids = reading.try_recv().ok();
+            self.ids = bone_names(reading);
         }
         let Some(ids) = &self.ids else {
             return;
@@ -493,6 +493,19 @@ impl Skin {
                 let own = Mat4::from_cols_array_2d(&pose.bone_world_pose[index]);
                 *rest = Some(own.to_scale_rotation_translation().1);
             }
+        }
+    }
+}
+
+/// The bone ids by name once `reading` is done. None at all when its job ended without them,
+/// as for a skeleton that cannot be read.
+fn bone_names(reading: &Receiver<HashMap<String, String>>) -> Option<HashMap<String, String>> {
+    match reading.try_recv() {
+        Ok(ids) => Some(ids),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => {
+            tracing::warn!("vehicles: the bones of a wheeled mesh were not read");
+            Some(HashMap::new())
         }
     }
 }
@@ -519,6 +532,14 @@ mod tests {
             speed,
             ..WheelPose::default()
         }
+    }
+
+    #[test]
+    fn a_dead_bone_read_ends_with_no_ids() {
+        let (send, receive) = std::sync::mpsc::channel();
+        assert_eq!(bone_names(&receive), None);
+        drop(send);
+        assert_eq!(bone_names(&receive), Some(HashMap::new()));
     }
 
     #[test]
