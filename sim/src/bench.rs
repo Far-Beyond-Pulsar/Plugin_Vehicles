@@ -883,29 +883,30 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
             }
         }
 
-        if let Driver::Stop { after } = course.driver {
-            if time >= after && distance.is_none() {
-                let from = *pedal_at.get_or_insert(bench.position);
-                braking += dt;
-                if speed > 1.5 {
-                    for (w, wheel) in now.iter().enumerate() {
-                        let spec_wheel = &spec.wheels[w];
-                        if (wheel.speed * spec_wheel.radius).abs() < 0.5 {
-                            let of_axle = spec.wheels_of(spec_wheel.axle).count() as f32;
-                            locked[spec_wheel.axle] += dt / of_axle;
-                        }
+        if let Driver::Stop { after } = course.driver
+            && time >= after
+            && distance.is_none()
+        {
+            let from = *pedal_at.get_or_insert(bench.position);
+            braking += dt;
+            if speed > 1.5 {
+                for (w, wheel) in now.iter().enumerate() {
+                    let spec_wheel = &spec.wheels[w];
+                    if (wheel.speed * spec_wheel.radius).abs() < 0.5 {
+                        let of_axle = spec.wheels_of(spec_wheel.axle).count() as f32;
+                        locked[spec_wheel.axle] += dt / of_axle;
                     }
                 }
-                abs_worked |= bench
-                    .vehicle
-                    .state()
-                    .wheels
-                    .iter()
-                    .any(|wheel| wheel.released > 0.01);
-                if speed < 0.2 {
-                    let way = bench.position - from;
-                    distance = Some(Vec2::new(way.x, way.z).length());
-                }
+            }
+            abs_worked |= bench
+                .vehicle
+                .state()
+                .wheels
+                .iter()
+                .any(|wheel| wheel.released > 0.01);
+            if speed < 0.2 {
+                let way = bench.position - from;
+                distance = Some(Vec2::new(way.x, way.z).length());
             }
         }
 
