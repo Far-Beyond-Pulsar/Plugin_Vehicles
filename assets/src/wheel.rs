@@ -180,7 +180,7 @@ impl WheelFile {
                 "cylinder",
             ));
         }
-        if self.tire.grip.iter().any(|g| *g == 0.0) {
+        if self.tire.grip.contains(&0.0) {
             found.push(Finding::warning(
                 "tire.grip",
                 "the tire has no grip, so it cannot drive, stop or turn",

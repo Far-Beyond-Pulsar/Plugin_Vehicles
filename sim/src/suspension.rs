@@ -119,7 +119,6 @@ fn anti_roll(spec: &VehicleSpec, index: usize, contacts: &[Option<Contact>]) -> 
 /// strut speed at the end `u = free - give F`, and `f` the spring (`force`,
 /// `stiffness` here) plus `stop * past^2` past the bump stop. Monotonic in
 /// `u`, so it has one solution.
-#[allow(clippy::too_many_arguments)]
 fn end_force(
     force: f32,
     stiffness: f32,
