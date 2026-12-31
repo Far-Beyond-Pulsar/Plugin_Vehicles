@@ -33,7 +33,8 @@ Tests: `corner` (a 25 m circle, faster and faster): `grip_g` is the most it held
 `hill` (full throttle up a 35 % grade): `climbed_m` below 0 means that it rolled back. \
 `drift` (a handbrake turn at 70 km/h, then holding the slide). \
 Lists are by axle, front to back. `bad` marks a result hardly anyone wants. \
-`problems` are what the check of the file finds; where a value cannot be used, the test is driven with the value `repair` uses, which the problem names.";
+`problems` are what the check of the file finds; where a value cannot be used, the test is driven with the value `repair` uses, which the problem names. \
+A vehicle whose wheel file is not in the project cannot be driven, and one whose engine is not there only rolls, as in the game.";
 
 const SCHEMA: &str = r#"{
   "type": "object",
@@ -187,6 +188,7 @@ fn drive(root: &Path, arguments: &Value, go_on: &mut dyn FnMut() -> bool) -> Res
         path: path.clone(),
         car,
         surface: text(arguments, "surface")?.unwrap_or("default").into(),
+        or_example: false,
     };
     let now = setup.spec(&now)?;
     let before = before.map(|text| setup.spec(&text));
@@ -299,6 +301,8 @@ fn numbers(drive: &Drive) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use engine_fs::virtual_fs;
+
     use super::*;
     use crate::common::project::{EXAMPLE, Example};
 
@@ -310,8 +314,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         for path in [EXAMPLE, ENGINE, WHEEL] {
             let to = folder.path().join(path);
-            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-            std::fs::write(to, Example.text(path).unwrap()).unwrap();
+            virtual_fs::create_dir_all(to.parent().unwrap()).unwrap();
+            virtual_fs::write_file(&to, Example.text(path).unwrap().as_bytes()).unwrap();
         }
         folder
     }
@@ -364,8 +368,23 @@ mod tests {
         let launch = &said["tests"]["launch"];
         let seconds = |side: &str| launch[side]["seconds_to_100_kmh"].as_f64().unwrap();
         assert!(seconds("now") < seconds("before"), "{launch}");
-        let on_disk = std::fs::read_to_string(folder.path().join(ENGINE)).unwrap();
+        let on_disk = virtual_fs::read_to_string(&folder.path().join(ENGINE)).unwrap();
         assert_eq!(on_disk, saved);
+    }
+
+    #[::core::prelude::v1::test]
+    fn an_example_does_not_stand_in_for_a_file_the_project_lacks() {
+        let folder = project();
+        virtual_fs::delete_path(&folder.path().join(ENGINE)).unwrap();
+        let asked = || json!({ "file": EXAMPLE, "test": "launch" });
+        let said = ask(&folder, asked()).unwrap();
+        assert_eq!(said["has_engine"], false);
+        let problems = said["problems"].as_array().unwrap();
+        assert!(problems.iter().any(|p| p["at"] == "engine"), "{said}");
+
+        virtual_fs::delete_path(&folder.path().join(WHEEL)).unwrap();
+        let why = ask(&folder, asked()).unwrap_err();
+        assert!(why.contains("not in the project"), "{why}");
     }
 
     #[::core::prelude::v1::test]

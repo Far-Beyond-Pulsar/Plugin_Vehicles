@@ -58,6 +58,9 @@ pub(crate) struct Setup {
     pub car: TestCar,
     /// What it is driven on, a surface name.
     pub surface: String,
+    /// The plugin's examples stand in for what the project does not have, as a
+    /// preview does; the game has no such thing.
+    pub or_example: bool,
 }
 
 /// A test that was driven.
@@ -94,11 +97,11 @@ impl Setup {
             (_, TestCar::File(path)) => (path, false),
             _ => (EXAMPLE.to_owned(), true),
         };
-        let project = OrExample(&*self.project);
+        let or_example = OrExample(&*self.project);
         let files = Edited {
             files: match (shipped, self.part) {
                 (true, _) => &Example,
-                (false, Part::Vehicle) => &project,
+                (false, Part::Vehicle) if self.or_example => &or_example,
                 (false, _) => &*self.project,
             },
             texts: &texts,
@@ -191,6 +194,7 @@ impl Bench {
     pub fn new(part: Part, path: String, tries: fn(&Drive) -> &'static [Try]) -> Self {
         Self {
             setup: Setup {
+                or_example: true,
                 project: Arc::default(),
                 part,
                 path,

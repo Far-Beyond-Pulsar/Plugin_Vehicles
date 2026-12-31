@@ -263,9 +263,25 @@ impl Files for Example {
     }
 }
 
-/// `first`, and the plugin's examples for what it does not have: a vehicle
+/// A project with the examples, in its own folder and where the engine serves
+/// them. It lasts as long as the folder.
+#[cfg(test)]
+pub(crate) fn with_examples() -> (tempfile::TempDir, Project) {
+    let folder = tempfile::tempdir().unwrap();
+    for (path, text) in EXAMPLE_FILES {
+        for path in [path.to_owned(), format!("{PLUGIN_FOLDER}{path}")] {
+            let to = folder.path().join(path);
+            engine_fs::virtual_fs::create_dir_all(to.parent().unwrap()).unwrap();
+            engine_fs::virtual_fs::write_file(&to, text.as_bytes()).unwrap();
+        }
+    }
+    let project = Project::read(folder.path());
+    (folder, project)
+}
+
+/// The files, and the plugin's examples for what they do not have: a vehicle
 /// made from a template is drawn and driven before the project's files are
-/// listed.
+/// listed. Only for a preview: the game has no such thing.
 pub struct OrExample<'a>(pub &'a dyn Files);
 
 impl Files for OrExample<'_> {

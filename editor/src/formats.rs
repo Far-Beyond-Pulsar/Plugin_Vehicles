@@ -28,7 +28,7 @@ use vehicles_assets::{
 };
 
 use crate::common::document::{Asset, Document, State};
-use crate::common::project::{OrExample, Project};
+use crate::common::project::Project;
 
 /// Stands for any name in a map ([`Kind::whole`], [`Kind::FIELDS`]).
 const ANY: &str = "<name>";
@@ -666,7 +666,8 @@ fn unknown(file: &Value, whole: &Value, at: &str, found: &mut Vec<String>) {
     }
 }
 
-/// What the file at `relative` would be with `text`.
+/// What the file at `relative` would be with `text`, judged with the files the
+/// project has, as the game does.
 pub(crate) fn checked<K: Kind>(
     project: &Project,
     relative: &str,
@@ -678,15 +679,14 @@ pub(crate) fn checked<K: Kind>(
         at: at.to_owned(),
         message,
     };
-    let files = OrExample(project);
     // Of this file: a value in one it names does not stop it.
     let repairs = file.repairs();
-    let findings = file.findings_with(&files).into_iter();
+    let findings = file.findings_with(project).into_iter();
     let mut problems: Vec<_> = findings
         .map(|finding| {
             let unusable = finding.severity == Severity::Error
                 && (repairs.iter().any(|repair| repair.at == finding.at)
-                    || file.stops(&finding, &files));
+                    || file.stops(&finding, project));
             let level = if unusable {
                 ProblemLevel::Error
             } else {
@@ -764,7 +764,7 @@ mod tests {
     use vehicles_assets::Document as _;
 
     use super::*;
-    use crate::common::project::Example;
+    use crate::common::project::{Example, with_examples};
 
     /// Every field of `whole`, as [`Kind::FIELDS`] names them.
     fn fields(value: &Value, at: &str, found: &mut Vec<String>) {
@@ -783,8 +783,14 @@ mod tests {
         }
     }
 
+    /// In a project with the examples.
     fn check<K: Kind>(text: &str) -> CheckedAsset {
-        checked::<K>(&Project::default(), "mine", text).unwrap()
+        check_at::<K>("mine", text)
+    }
+
+    fn check_at<K: Kind>(relative: &str, text: &str) -> CheckedAsset {
+        let (_folder, project) = with_examples();
+        checked::<K>(&project, relative, text).unwrap()
     }
 
     fn described<K: Kind>() -> Value {
@@ -843,13 +849,47 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn shipped_files_have_no_problems() {
-        let of = |path: &str| Example.text(path).unwrap();
-        let engine = check::<EngineFile>(&of("examples/engines/truck_diesel.vengine"));
-        let wheel = check::<WheelFile>(&of("examples/wheels/road16.vwheel"));
-        let vehicle = check::<VehicleFile>(&of("examples/vehicles/hatchback.vehicle"));
-        for checked in [engine, wheel, vehicle] {
-            assert_eq!(checked.problems, []);
+        fn problems<K: Kind>(path: &str) -> Vec<AssetProblem> {
+            check_at::<K>(path, &Example.text(path).unwrap()).problems
         }
+        let engine = problems::<EngineFile>("examples/engines/truck_diesel.vengine");
+        assert_eq!(engine, []);
+        assert_eq!(problems::<WheelFile>(WHEEL), []);
+        let vehicle = problems::<VehicleFile>("examples/vehicles/hatchback.vehicle");
+        assert_eq!(vehicle, []);
+    }
+
+    const WHEEL: &str = "examples/wheels/road16.vwheel";
+
+    #[::core::prelude::v1::test]
+    fn an_example_the_project_lacks_is_missing() {
+        let mut vehicle = VehicleFile::example();
+        for axle in &mut vehicle.axles {
+            axle.wheel = Reference::new("", WHEEL);
+        }
+        let engine = "examples/engines/small_petrol.vengine";
+        vehicle.engine = Some(Reference::new("", engine));
+        let text = vehicle.save();
+        let there = check::<VehicleFile>(&text);
+        assert!(there.works(), "{:?}", there.problems);
+        assert_eq!(level_at(&there, "engine"), None);
+
+        let folder = tempfile::tempdir().unwrap();
+        let check = || {
+            let project = Project::read(folder.path());
+            checked::<VehicleFile>(&project, "mine", &text).unwrap()
+        };
+        let at = "axles[0].wheel";
+        assert_eq!(level_at(&check(), at), Some(ProblemLevel::Error));
+
+        // Without its engine the game still makes it, and it rolls.
+        let path = folder.path().join(WHEEL);
+        engine_fs::virtual_fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let wheel = Example.text(WHEEL).unwrap();
+        engine_fs::virtual_fs::write_file(&path, wheel.as_bytes()).unwrap();
+        let rolls = check();
+        assert!(rolls.works(), "{:?}", rolls.problems);
+        assert_eq!(level_at(&rolls, "engine"), Some(ProblemLevel::Warning));
     }
 
     #[::core::prelude::v1::test]
@@ -916,7 +956,9 @@ mod tests {
         let path = folder.path().join("odd.vwheel");
         engine_fs::virtual_fs::write_file(&path, text.as_bytes()).unwrap();
         let mut vehicle = VehicleFile::example();
-        vehicle.axles[0].wheel = Reference::new("", "odd.vwheel");
+        for axle in &mut vehicle.axles {
+            axle.wheel = Reference::new("", "odd.vwheel");
+        }
         let project = Project::read(folder.path());
         let checked = checked::<VehicleFile>(&project, "mine", &vehicle.save()).unwrap();
         assert!(checked.works(), "{:?}", checked.problems);
