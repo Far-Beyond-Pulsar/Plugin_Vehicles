@@ -22,7 +22,7 @@ use ui::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_fl
 use ui_common::in_task::InTask as _;
 use vehicles_assets::{Document as _, Overrides, Reference, VehicleFile, resolve};
 use vehicles_sim::VehicleSpec;
-use vehicles_sim::bench::{Run, Test, run};
+use vehicles_sim::bench::{Run, Test, run_while};
 
 use super::document::{Asset, Document};
 use super::project::{EXAMPLE, Edited, Example, OrExample, Project};
@@ -50,14 +50,14 @@ pub enum TestCar {
 
 /// What stays the same between "before" and "now".
 #[derive(Clone)]
-struct Setup {
-    project: Arc<Project>,
-    part: Part,
+pub(crate) struct Setup {
+    pub project: Arc<Project>,
+    pub part: Part,
     /// The edited file, project-relative.
-    path: String,
-    car: TestCar,
+    pub path: String,
+    pub car: TestCar,
     /// What it is driven on, a surface name.
-    surface: String,
+    pub surface: String,
 }
 
 /// A test that was driven.
@@ -85,7 +85,7 @@ impl Setup {
     }
 
     /// The vehicle to test, with `text` as the edited file.
-    fn spec(&self, text: &str) -> Result<(Arc<VehicleSpec>, String), String> {
+    pub fn spec(&self, text: &str) -> Result<(Arc<VehicleSpec>, String), String> {
         let texts = [(self.path.clone(), text.to_owned())];
         let own = Reference::new("", self.path.clone());
         let mut overrides = Overrides::default();
@@ -118,10 +118,21 @@ impl Setup {
         Ok((resolved.vehicle.spec, name.to_owned()))
     }
 
-    fn drive(&self, (spec, car): &(Arc<VehicleSpec>, String), test: Test) -> Driven {
+    fn drive(&self, made: &(Arc<VehicleSpec>, String), test: Test) -> Driven {
+        let driven = self.drive_while(made, test, &mut || true)?;
+        driven.map(Arc::new).ok_or_else(|| "stopped".into())
+    }
+
+    /// `None`: `go_on` stopped it.
+    pub fn drive_while(
+        &self,
+        (spec, car): &(Arc<VehicleSpec>, String),
+        test: Test,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<Drive>, String> {
         let surface = spec.surfaces.index(&self.surface);
-        let run = run(spec.clone(), test, surface).map_err(|error| error.to_string())?;
-        Ok(Arc::new(Drive {
+        let run = run_while(spec.clone(), test, surface, go_on).map_err(|e| e.to_string())?;
+        Ok(run.map(|run| Drive {
             spec: spec.clone(),
             run,
             car: car.clone(),

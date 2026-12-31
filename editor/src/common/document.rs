@@ -9,10 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use editor_task_queue::{TaskDescription, TaskDuration};
+use editor_task_queue::{TaskDescription, TaskDuration, writes};
 use gpui::{Context, Task};
 use plugin_editor_api::undo::lock;
-use plugin_editor_api::{DocumentId, SharedHistory, UndoEntry, UndoService};
+use plugin_editor_api::{DocumentId, SharedHistory, UndoEntry, UndoService, track_asset};
 use rust_i18n::t;
 use ui::collab::Change;
 use ui_common::in_task::InTask as _;
@@ -108,9 +108,14 @@ pub struct Document<A> {
     /// Someone else wrote this while there were unsaved changes.
     theirs: Option<String>,
     save_error: Option<String>,
+    /// A save is not known to have put the latest state into the file, whatever
+    /// the history calls saved.
+    behind: bool,
+    /// The file has no id: the value's was made up here, and the next save
+    /// writes it.
+    made_up_id: bool,
     loads: usize,
     _reading: Option<Task<()>>,
-    _writing: Option<Task<()>>,
     _watching: Option<Task<()>>,
 }
 
@@ -133,13 +138,15 @@ impl<A: Asset> Document<A> {
             on_disk: String::new(),
             theirs: None,
             save_error: None,
+            behind: false,
+            made_up_id: false,
             loads: 0,
             _reading: None,
-            _writing: None,
             _watching: None,
         };
         this.read(cx, |this, text, cx| this.take(text, cx));
         this.watch(cx);
+        track_asset(cx);
         this
     }
 
@@ -156,7 +163,11 @@ impl<A: Asset> Document<A> {
                 "vehicles.editor",
                 TaskDuration::Short,
             ),
-            move |_| engine_fs::virtual_fs::read_to_string(&path).map_err(|e| e.to_string()),
+            move |_| {
+                // What a save is still writing is what the file holds.
+                writes::wait_for(&path);
+                engine_fs::virtual_fs::read_to_string(&path).map_err(|e| e.to_string())
+            },
             move |this, text, cx| {
                 then(this, text, cx);
                 cx.notify();
@@ -178,7 +189,8 @@ impl<A: Asset> Document<A> {
         self.state = match A::load(&text) {
             Ok(mut value) => {
                 // The next save writes it: not an edit of the author's.
-                if value.id().is_empty() {
+                self.made_up_id = value.id().is_empty();
+                if self.made_up_id {
                     *value.id() = uuid::Uuid::new_v4().to_string();
                 }
                 self.value = value;
@@ -189,6 +201,7 @@ impl<A: Asset> Document<A> {
             Err(error) => State::Unreadable(error.to_string()),
         };
         self.on_disk = text;
+        self.behind = false;
         lock(&self.history).clear();
         lock(&self.history).mark_saved();
     }
@@ -256,6 +269,26 @@ impl<A: Asset> Document<A> {
         &self.value
     }
 
+    /// What the file holds when it is saved, else what a save would write.
+    pub fn text(&self) -> String {
+        if !self.made_up_id || self.is_dirty() {
+            return self.value.save();
+        }
+        let mut value = self.value.clone();
+        value.id().clear();
+        value.save()
+    }
+
+    /// Gives `new`, which is to replace the value, one id with it: its own when
+    /// the file has none yet, so that undoing does not change the id.
+    pub fn agree_on_id(&mut self, new: &mut A) {
+        if new.id().is_empty() {
+            new.id().clone_from(self.value.id());
+        } else if self.made_up_id {
+            self.value.id().clone_from(new.id());
+        }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -290,7 +323,7 @@ impl<A: Asset> Document<A> {
     }
 
     pub fn is_dirty(&self) -> bool {
-        lock(&self.history).is_dirty()
+        self.behind || lock(&self.history).is_dirty()
     }
 
     /// What undo and redo would take back or do again; `None`: nothing.
@@ -374,44 +407,55 @@ impl<A: Asset> Document<A> {
         }
     }
 
+    /// Writes the file off the UI thread, after the writes asked for before: a
+    /// save, or an assistant's. It counts as unsaved until the file has it.
     pub fn save(&mut self, cx: &mut Context<Self>) {
         if !self.is_open() || self.conflict() {
             return;
         }
+        ui_common::close_hooks::wait_for_writes_on_quit(cx);
         let text = self.value.save();
         // Before the write, so its own file event finds nothing new.
         self.on_disk = text.clone();
+        self.behind = true;
         lock(&self.history).seal();
-        let revision = lock(&self.history).revision();
+        let of = (self.loads, lock(&self.history).revision());
         let path = self.path.clone();
-        let name = self.file_name();
-        self._writing = Some(cx.in_task(
-            TaskDescription::new(
-                t!("Vehicles.Task.Save", name = name).to_string(),
-                "vehicles.editor",
-                TaskDuration::Short,
-            ),
-            move |_| {
-                engine_fs::virtual_fs::write_file_atomically(&path, text.as_bytes())
-                    .map_err(|e| e.to_string())
-            },
-            move |this, written, cx| {
-                match written {
-                    Ok(()) => {
-                        this.save_error = None;
-                        // Edited meanwhile: those changes are not saved.
-                        if lock(&this.history).revision() == revision {
-                            lock(&this.history).mark_saved();
-                        }
-                    }
-                    Err(error) => {
-                        tracing::error!("vehicles: {} is not saved: {error}", this.path.display());
-                        this.save_error = Some(error);
-                    }
+        let title = t!("Vehicles.Task.Save", name = self.file_name()).to_string();
+        let written = writes::write_to(vec![path.clone()], title, move || {
+            engine_fs::virtual_fs::write_file_atomically(&path, text.as_bytes())
+                .map_err(|error| error.to_string())
+                // Here, as nobody else hears of it while the editor quits.
+                .inspect_err(|error| {
+                    tracing::error!("vehicles: {} is not saved: {error}", path.display());
+                })
+        });
+        // Held until the file has it or refused it, also when its tab closes.
+        let document = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let written = written
+                .await
+                .unwrap_or_else(|_| Err("the save did not finish".to_owned()));
+            document.update(cx, |this, cx| {
+                let now = (this.loads, lock(&this.history).revision());
+                // The file was read again meanwhile: this save is history.
+                if now.0 != of.0 {
+                    return;
+                }
+                this.save_error = written.err();
+                if this.save_error.is_none() {
+                    this.made_up_id = false;
+                }
+                // Edited meanwhile: those changes are not saved.
+                if this.save_error.is_none() && now == of {
+                    this.behind = false;
+                    lock(&this.history).mark_saved();
                 }
                 cx.notify();
-            },
-        ));
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Throws the unsaved changes away and reads the file again.

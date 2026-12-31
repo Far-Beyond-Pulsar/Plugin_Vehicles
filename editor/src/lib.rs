@@ -7,6 +7,8 @@
 //! | [`wheel`] | the Wheel editor (`.vwheel`) |
 //! | [`engine`] | the Engine editor (`.vengine`) |
 //! | [`vehicle`] | the Vehicle editor (`.vehicle`) |
+//! | [`formats`] | what an assistant is told of the three files, and how it checks and writes them |
+//! | [`bench_tool`] | the test bench as an MCP tool |
 //!
 //! Nothing here is a second source of a result: every number comes from
 //! `vehicles_sim`, every repair and finding from `vehicles_assets`, and meshes
@@ -15,8 +17,10 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+pub mod bench_tool;
 pub mod common;
 pub mod engine;
+pub mod formats;
 mod provider;
 #[cfg(test)]
 mod tests;

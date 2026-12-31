@@ -18,6 +18,12 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
             })
         },
     });
+    // The same files for an assistant: read, check and write them, and drive
+    // the test bench.
+    for format in vehicles_editor::formats::formats(p.origin()) {
+        p.add(format);
+    }
+    p.add(vehicles_editor::bench_tool::registration(p.origin()));
     // The size guides in an editor's own 3D view; nothing in any level.
     p.add(EditorLinesRegistration {
         origin: p.origin(),

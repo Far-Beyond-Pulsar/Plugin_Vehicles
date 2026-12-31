@@ -8,14 +8,16 @@ use gpui::{
     AppContext as _, Context, Entity, Modifiers, MouseButton, Pixels, Point, Render,
     TestAppContext, VisualTestContext, Window, point, px, size,
 };
+use plugin_editor_api::{AssetEditor, OpenAssetState};
 use ui::dock::Panel;
 use vehicles_assets::{EngineFile, Files as _, VehicleFile, WheelFile};
 
 use crate::common::bench::{Bench, TestCar};
 use crate::common::document::{Asset, Document};
-use crate::common::project::Example;
+use crate::common::project::{Example, Project};
 use crate::common::words;
 use crate::engine::{self, EngineEditor, Handle};
+use crate::formats::{Kind, checked};
 use crate::vehicle::plan::What;
 use crate::vehicle::{VehicleEditor, View as VehicleView, start_from};
 use crate::wheel::{View, Way, WheelEditor};
@@ -273,6 +275,184 @@ fn a_wheel_is_edited_driven_again_undone_and_saved(cx: &mut TestAppContext) {
     assert_eq!(saved["from_the_future"]["kept"][1], 2);
     assert_eq!(saved["tire"]["also_new"], "kept");
     assert!(open.folder.path().exists());
+}
+
+/// What the shared asset tools do with a file that is open.
+#[gpui::test]
+fn an_assistants_write_is_one_step_to_undo(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 1200.0, |_| ());
+    open.settle(cx);
+    let tools = AssetEditor::of::<Document<EngineFile>>();
+    let state = |cx: &mut VisualTestContext| cx.update(|_, cx| (tools.look)(&open.path, cx));
+    let saved = |state: Option<OpenAssetState>| match state {
+        Some(OpenAssetState::Ready { saved, .. }) => saved,
+        other => panic!("not ready: {other:?}"),
+    };
+    assert!(saved(state(cx)));
+    let elsewhere = open.folder.path().join("other.vengine");
+    assert_eq!(cx.update(|_, cx| (tools.look)(&elsewhere, cx)), None);
+
+    let was = open.value(cx);
+    let mut file = open.on_disk();
+    file["inertia"] = serde_json::json!(0.2);
+    file["idle"] = serde_json::json!(900);
+    file["from_the_future"] = serde_json::json!("kept");
+    // The file keeps the id it has.
+    file.as_object_mut().unwrap().remove("id");
+    let text = file.to_string();
+    cx.update(|_, cx| (tools.replace)(&open.path, &text, cx))
+        .unwrap();
+    until(cx, "saved", |cx| saved(state(cx)));
+    let now = open.value(cx);
+    assert_eq!((now.inertia, now.idle), (0.2, 900.0));
+    assert_eq!(now.id, was.id);
+    let disk = open.on_disk();
+    assert_eq!(disk["idle"], 900);
+    assert_eq!(disk["id"], was.id.as_str());
+    assert_eq!(disk["from_the_future"], "kept");
+
+    click(cx, "undo");
+    assert_eq!(open.value(cx), was, "all of it in one step");
+    assert!(!saved(state(cx)), "the undone file is not on disk yet");
+
+    let refused = cx.update(|_, cx| (tools.replace)(&open.path, "{}", cx));
+    assert!(refused.is_err());
+    assert_eq!(open.value(cx), was);
+}
+
+fn without_id(file: &mut serde_json::Value) {
+    file.as_object_mut().unwrap().remove("id");
+}
+
+/// Every new file is one without an id. An assistant reads and writes it while
+/// its editor, which made an id up for it, has it open.
+fn is_read_and_gets_one_id<V: Editor>(open: &Open<V>, cx: &mut VisualTestContext)
+where
+    V::File: Kind,
+{
+    open.settle(cx);
+    let tools = AssetEditor::of::<Document<V::File>>();
+    let state = |cx: &mut VisualTestContext| {
+        let state = cx.update(|_, cx| (tools.look)(&open.path, cx));
+        match state {
+            Some(OpenAssetState::Ready { text, saved, .. }) => (text, saved),
+            other => panic!("not ready: {other:?}"),
+        }
+    };
+    // As the shared tools compare the editor with the disk.
+    let as_saved = |text: &str| {
+        let checked = checked::<V::File>(&Project::default(), "mine", text);
+        checked.unwrap().text
+    };
+    let made_up = open.value(cx).id().clone();
+    assert!(!made_up.is_empty());
+    let (text, saved) = state(cx);
+    assert!(saved);
+    assert_eq!(as_saved(&text), as_saved(&open.on_disk().to_string()));
+
+    for _ in 0..2 {
+        // The text still has no id; the file keeps the one it got.
+        cx.update(|_, cx| (tools.replace)(&open.path, &text, cx))
+            .unwrap();
+        until(cx, "saved", |cx| state(cx).1);
+        assert_eq!(open.on_disk()["id"], made_up.as_str());
+        let now = state(cx).0;
+        assert_eq!(as_saved(&now), as_saved(&open.on_disk().to_string()));
+    }
+}
+
+#[gpui::test]
+fn an_open_engine_without_an_id_is_read_and_written(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 1200.0, without_id);
+    is_read_and_gets_one_id(&open, cx);
+}
+
+#[gpui::test]
+fn an_open_wheel_without_an_id_is_read_and_written(cx: &mut TestAppContext) {
+    let (open, cx) = open(cx, 1200.0, without_id);
+    is_read_and_gets_one_id(&open, cx);
+}
+
+#[gpui::test]
+fn an_open_vehicle_without_an_id_is_read_and_written(cx: &mut TestAppContext) {
+    let make = |path, window: &mut Window, cx: &mut Context<VehicleEditor>| {
+        VehicleEditor::new(path, None, None, "tests", window, cx)
+    };
+    let (open, cx) = show(cx, 1200.0, VEHICLE, without_id, make);
+    is_read_and_gets_one_id(&open, cx);
+}
+
+#[gpui::test]
+fn the_first_id_an_assistant_writes_outlives_undo(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 1200.0, without_id);
+    open.settle(cx);
+    let tools = AssetEditor::of::<Document<EngineFile>>();
+    let mut file = open.on_disk();
+    file["id"] = serde_json::json!("the-assistants-own");
+    file["idle"] = serde_json::json!(900);
+    cx.update(|_, cx| (tools.replace)(&open.path, &file.to_string(), cx))
+        .unwrap();
+    until(cx, "saved", |cx| !open.dirty(cx));
+    assert_eq!(open.on_disk()["id"], "the-assistants-own");
+    click(cx, "undo");
+    let undone = open.value(cx);
+    assert_eq!((undone.idle, &*undone.id), (850.0, "the-assistants-own"));
+}
+
+/// Holds the thread that writes files until the sender is used or dropped.
+fn hold_writes() -> std::sync::mpsc::Sender<()> {
+    let (open, gate) = std::sync::mpsc::channel::<()>();
+    drop(editor_task_queue::writes::write(
+        "Hold the writer",
+        move || gate.recv(),
+    ));
+    open
+}
+
+#[gpui::test]
+fn a_save_takes_its_turn_among_the_writes(cx: &mut TestAppContext) {
+    let (open, cx) = open_engine(cx, 1200.0, |_| ());
+    open.settle(cx);
+    let doc = open.editor.read_with(cx, |editor, _| editor.doc().clone());
+    let set =
+        |doc: &mut Document<EngineFile>, idle: f64, cx: &mut Context<Document<EngineFile>>| {
+            doc.edit("Vehicles.File.Replace", "", cx, |file| file.idle = idle);
+        };
+    let go = hold_writes();
+    doc.update(cx, |doc, cx| {
+        set(doc, 900.0, cx);
+        doc.save(cx);
+        // Back to what the history calls saved, while the edit is written.
+        doc.undo(cx);
+        assert!(doc.is_dirty());
+        // Reads what the save leaves, not what was there.
+        doc.revert(cx);
+    });
+    assert_ne!(open.on_disk()["idle"], 900, "it waits for its turn");
+    go.send(()).unwrap();
+    until(cx, "read again", |cx| {
+        doc.read_with(cx, |doc, _| doc.value().idle == 900.0)
+    });
+    draw(cx);
+    assert!(!doc.read_with(cx, |doc, _| doc.is_dirty()));
+
+    // A save that is still waiting does not land on a later write.
+    let go = hold_writes();
+    doc.update(cx, |doc, cx| {
+        set(doc, 950.0, cx);
+        doc.save(cx);
+    });
+    let mut later = open.on_disk();
+    later["idle"] = serde_json::json!(1000);
+    let path = open.path.clone();
+    drop(editor_task_queue::writes::write_to(
+        vec![path.clone()],
+        "A tool's write",
+        move || write(&path, &later),
+    ));
+    go.send(()).unwrap();
+    editor_task_queue::writes::wait_for(&open.path);
+    assert_eq!(open.on_disk()["idle"], 1000);
 }
 
 #[gpui::test]

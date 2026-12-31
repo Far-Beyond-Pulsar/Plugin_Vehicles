@@ -11,6 +11,7 @@ Vehicles.File.Unreadable: "Este arquivo não pode ser lido e não será sobrescr
 Vehicles.File.ChangedElsewhere: "Este arquivo foi alterado fora deste editor e você tem alterações não salvas."
 Vehicles.File.KeepMine: "Manter as minhas"
 Vehicles.File.LoadTheirs: "Carregar o arquivo novo"
+Vehicles.File.Replace: "Substituir o conteúdo do arquivo"
 Vehicles.File.NotSaved: "O arquivo não foi salvo: %{why}"
 Vehicles.Status.Loading: "Abrindo"
 Vehicles.Status.ReadOnly: "Somente leitura"

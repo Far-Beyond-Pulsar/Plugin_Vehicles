@@ -184,6 +184,18 @@ top speed. Drag the end of a gear to change its ratio.
 
 ![Engine editor: pull per gear with the braking test](docs/images/engine-gears.png)
 
+## Tune a vehicle from an assistant
+
+An assistant that is connected to the editor's Model Context Protocol (MCP) server can work with the three file types.
+The editor's tools for asset files describe each format, read and check a file, and write one. A file with a value that
+cannot be used is refused, and the answer names the value. So is a vehicle that the game cannot make, for example one
+whose wheel file is missing. Everything else that is wrong is a warning. When the file is open in its editor, a write is
+one step to undo.
+
+The tool `vehicle_bench` drives a vehicle, or a vehicle with a given engine or wheel, through the same six tests as the
+editors and returns the numbers. The tool changes nothing. To compare a change with the saved file before writing it,
+pass the changed text as `text`. The tests of one call stop after 20 seconds, or after the `seconds` you give, up to 60.
+
 ## The files
 
 All three are JSON with `"version": 1`. A file from a newer version is refused, fields the plugin does not know are kept
@@ -241,7 +253,7 @@ are no longer turned on screen (default 200 m), and km/h or mph in the editors. 
 | `vehicles_sim` | `sim/` | Tires, suspension, driveline, assists and the test bench. No engine crate; a step allocates nothing and is deterministic |
 | `vehicles_assets` | `assets/` | The three file formats and the vehicle they make together. No engine crate. Also the input actions and mapping |
 | `vehicles_component` | `component/` | `VehicleComponent`, `VehicleWheelComponent`, events, and the driver physics calls before each step |
-| `vehicles_editor` | `editor/` | The vehicle, wheel and engine editors |
+| `vehicles_editor` | `editor/` | The vehicle, wheel and engine editors, and what an assistant uses: the three file formats and `vehicle_bench` |
 | `vehicles_plugin` | `.` | The root crate: every registration, settings, and the served `plugins/Vehicles/` folder |
 
 In Pulsar-Native:

@@ -758,6 +758,18 @@ const SETTLE: f32 = 1.0;
 /// run. Takes a small part of the time it covers, but not none: for a worker
 /// thread.
 pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<Run, SpecError> {
+    let run = run_while(spec, test, surface, &mut || true)?;
+    Ok(run.expect("nothing stops it"))
+}
+
+/// [`run`] for as long as `go_on` says yes, which is asked before every step.
+/// `None`: it was stopped.
+pub fn run_while(
+    spec: Arc<VehicleSpec>,
+    test: Test,
+    surface: SurfaceIndex,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<Option<Run>, SpecError> {
     let course = test.course();
     let mut bench = Bench::new(spec.clone(), course.track)?;
     bench.surface = surface;
@@ -771,6 +783,9 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
         ..Controls::default()
     };
     for _ in 0..(SETTLE / dt) as usize {
+        if !go_on() {
+            return Ok(None);
+        }
         bench.step(&held, &step);
     }
     bench.linear = Vec3::ZERO;
@@ -808,6 +823,9 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
     let mut before = bench.linear.length();
 
     for i in 0..steps {
+        if !go_on() {
+            return Ok(None);
+        }
         let time = i as f32 * dt;
         let controls = course.driver.controls(&bench, &spec, course.speed, time);
         let output = bench.step(&controls, &step);
@@ -970,7 +988,7 @@ pub fn run(spec: Arc<VehicleSpec>, test: Test, surface: SurfaceIndex) -> Result<
             }
         }
     };
-    Ok(result)
+    Ok(Some(result))
 }
 
 /// The same test before and after a change.
@@ -998,6 +1016,27 @@ pub fn compare(
 mod tests {
     use super::*;
     use crate::sample;
+
+    #[test]
+    fn a_run_stops_when_it_is_told_to() {
+        let spec = Arc::new(sample::hatchback());
+        // While it settles, and on its way.
+        for most in [0, 10, 200] {
+            let mut asked = 0;
+            let mut go_on = || {
+                asked += 1;
+                asked <= most
+            };
+            let stopped = run_while(
+                spec.clone(),
+                Test::Launch,
+                SurfaceIndex::DEFAULT,
+                &mut go_on,
+            );
+            assert_eq!(stopped, Ok(None));
+            assert_eq!(asked, most + 1);
+        }
+    }
 
     #[test]
     fn a_runs_wheels_are_found_by_sample() {

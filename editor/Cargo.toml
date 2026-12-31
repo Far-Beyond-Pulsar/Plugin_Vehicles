@@ -17,6 +17,8 @@ editor_task_queue = { workspace = true }
 # The editor provider and the window's parts.
 plugin_manager = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
+# The tool that drives a test for an assistant (`src/bench_tool.rs`).
+pulsar_mcp = { workspace = true }
 gpui-ce = { workspace = true }
 ui = { workspace = true }
 ui_common = { workspace = true }

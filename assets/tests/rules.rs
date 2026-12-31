@@ -50,6 +50,9 @@ fn a_bad_value_is_found_and_resolving_copes() {
     wheel.tire.slide = 2.0;
     one(&wheel.validate(), Error, "radius", "cannot be used");
     one(&wheel.validate(), Error, "tire.slide", "cannot be used");
+    let mut nameless = road();
+    nameless.surfaces.insert(String::new(), Default::default());
+    one(&nameless.validate(), Error, "surfaces", "no name");
     let project = Project::default().with(ROAD, &wheel);
     let got = resolve(&hatch(), &project, &Overrides::default()).unwrap();
     assert!(
@@ -199,6 +202,26 @@ fn balance_rules() {
         Warning,
         "center_of_mass",
         "roll over",
+    );
+    // A trailer rests on its axle and its drawbar, whichever way it leans.
+    let trailer = |z: f64, x: f64| {
+        vehicle(|v| {
+            v.engine = None;
+            v.axles.truncate(1);
+            v.axles[0].driven = false;
+            v.center_of_mass[0] = x;
+            v.center_of_mass[2] = v.axles[0].wheels[0].mount[2] + z;
+        })
+    };
+    let tips = |found: &[Finding]| found.iter().any(|f| f.what.contains("not over the wheels"));
+    for z in [-0.4, 0.0, 0.4] {
+        assert!(!tips(&trailer(z, 0.0)), "{z}");
+    }
+    one(
+        &trailer(-0.4, 3.0),
+        Error,
+        "center_of_mass",
+        "not over the wheels",
     );
     let line = |v: &mut VehicleFile| {
         for axle in &mut v.axles {

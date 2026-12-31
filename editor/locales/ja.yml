@@ -11,6 +11,7 @@ Vehicles.File.Unreadable: "このファイルは読み込めないため、上�
 Vehicles.File.ChangedElsewhere: "このファイルはエディター外で変更されましたが、未保存の変更があります。"
 Vehicles.File.KeepMine: "自分の変更を保持"
 Vehicles.File.LoadTheirs: "新しいファイルを読み込む"
+Vehicles.File.Replace: "ファイルの内容を置き換え"
 Vehicles.File.NotSaved: "ファイルは保存されていません: %{why}"
 Vehicles.Status.Loading: "開いています"
 Vehicles.Status.ReadOnly: "読み取り専用"

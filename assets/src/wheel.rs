@@ -180,6 +180,13 @@ impl WheelFile {
                 "cylinder",
             ));
         }
+        if self.surfaces.contains_key("") {
+            found.push(Finding::error(
+                "surfaces",
+                "a surface has no name, so no ground is ever it",
+                "name it after a physics material's surface, or remove it",
+            ));
+        }
         if self.tire.grip.iter().any(|g| *g == 0.0) {
             found.push(Finding::warning(
                 "tire.grip",

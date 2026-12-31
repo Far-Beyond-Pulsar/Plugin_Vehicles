@@ -134,27 +134,39 @@ pub fn validate_vehicle(file: &VehicleFile, files: &dyn Files) -> Vec<Finding> {
         return sorted(found);
     }
     let center = fixed.center_of_mass;
-    let mounts: Vec<_> = places
+    let mut mounts: Vec<_> = places
         .iter()
         .map(|&p| {
             let m = mount(p);
             glam::Vec3::new(m[0] as f32, m[1] as f32, m[2] as f32)
         })
         .collect();
+    let (zmin, zmax) = mounts
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), m| (l.min(m.z), h.max(m.z)));
+    // On one axle nothing balances front to back: a trailer's drawbar carries
+    // what is ahead of the wheels or behind them.
+    let one_axle = zmax - zmin < 0.05;
+    if one_axle {
+        for mount in &mut mounts {
+            mount.z = center[2] as f32;
+        }
+    }
     let loads = static_masses(
         &mounts,
         glam::Vec3::new(center[0] as f32, center[1] as f32, center[2] as f32),
         fixed.mass as f32,
     );
-    let (zmin, zmax) = mounts
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(l, h), m| (l.min(m.z), h.max(m.z)));
-    let outside = (center[2] as f32) < zmin || (center[2] as f32) > zmax;
+    let outside = !one_axle && !(zmin..=zmax).contains(&(center[2] as f32));
     if outside || loads.iter().any(|l| *l <= 0.0) {
         found.push(Finding::error(
             "center_of_mass",
             "the centre of mass is not over the wheels, so the vehicle tips over",
-            "move it between the front and rear wheels, and between left and right",
+            if one_axle {
+                "move it between the left and right wheels"
+            } else {
+                "move it between the front and rear wheels, and between left and right"
+            },
         ));
     }
 

@@ -123,6 +123,11 @@ impl Project {
         inside.unwrap_or(path).to_string_lossy().replace('\\', "/")
     }
 
+    /// The first of the plugin's files that has this id.
+    pub fn with_id(&self, id: &str) -> Option<&str> {
+        self.ids.get(id).map(String::as_str)
+    }
+
     /// Whether the vehicle at `vehicle` names the file at `path`.
     pub fn names(&self, vehicle: &str, path: &str) -> bool {
         let file = self.text(vehicle).and_then(|t| VehicleFile::load(&t).ok());

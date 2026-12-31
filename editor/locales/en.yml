@@ -11,6 +11,7 @@ Vehicles.File.Unreadable: "This file cannot be read, and it is not written over:
 Vehicles.File.ChangedElsewhere: This file was changed outside this editor, and you have unsaved changes.
 Vehicles.File.KeepMine: Keep mine
 Vehicles.File.LoadTheirs: Load the new file
+Vehicles.File.Replace: Replace the file's contents
 Vehicles.File.NotSaved: "The file is not saved: %{why}"
 Vehicles.Status.Loading: Opening
 Vehicles.Status.ReadOnly: Read only

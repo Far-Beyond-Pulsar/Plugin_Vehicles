@@ -11,6 +11,7 @@ Vehicles.File.Unreadable: "Ce fichier est illisible et n'est pas écrasé : %{wh
 Vehicles.File.ChangedElsewhere: "Ce fichier a été modifié hors de cet éditeur et vous avez des modifications non enregistrées."
 Vehicles.File.KeepMine: "Garder les miennes"
 Vehicles.File.LoadTheirs: "Charger le nouveau fichier"
+Vehicles.File.Replace: "Remplacer le contenu du fichier"
 Vehicles.File.NotSaved: "Le fichier n'est pas enregistré : %{why}"
 Vehicles.Status.Loading: "Ouverture"
 Vehicles.Status.ReadOnly: "Lecture seule"
