@@ -7,9 +7,11 @@
 //! what is simulated is repaired.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use editor_task_queue::{TaskDescription, TaskDuration};
+use futures::channel::oneshot;
 use gpui::{Context, Task};
 use plugin_editor_api::undo::lock;
 use plugin_editor_api::{DocumentId, SharedHistory, UndoEntry, UndoService};
@@ -110,7 +112,6 @@ pub struct Document<A> {
     save_error: Option<String>,
     loads: usize,
     _reading: Option<Task<()>>,
-    _writing: Option<Task<()>>,
     _watching: Option<Task<()>>,
 }
 
@@ -135,7 +136,6 @@ impl<A: Asset> Document<A> {
             save_error: None,
             loads: 0,
             _reading: None,
-            _writing: None,
             _watching: None,
         };
         this.read(cx, |this, text, cx| this.take(text, cx));
@@ -156,7 +156,11 @@ impl<A: Asset> Document<A> {
                 "vehicles.editor",
                 TaskDuration::Short,
             ),
-            move |_| engine_fs::virtual_fs::read_to_string(&path).map_err(|e| e.to_string()),
+            move |_| {
+                // What a save is still writing is what the file holds.
+                editor_task_queue::writes::wait_for(&path);
+                engine_fs::virtual_fs::read_to_string(&path).map_err(|e| e.to_string())
+            },
             move |this, text, cx| {
                 then(this, text, cx);
                 cx.notify();
@@ -374,29 +378,54 @@ impl<A: Asset> Document<A> {
         }
     }
 
+    /// Writes the file. One that no longer holds what was read or written
+    /// here is not written: [`Self::conflict`] asks which to keep.
     pub fn save(&mut self, cx: &mut Context<Self>) {
+        // How it went is in the banners.
+        drop(self.save_then(cx));
+    }
+
+    /// [`Self::save`], for a caller that waits to hear whether the file has
+    /// the value. Dropping the task does not stop the write.
+    pub fn save_then(&mut self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         if !self.is_open() || self.conflict() {
-            return;
+            let why = if self.conflict() {
+                t!("Vehicles.File.ChangedElsewhere").to_string()
+            } else {
+                t!("Vehicles.File.NotSaved", why = self.file_name()).to_string()
+            };
+            return Task::ready(Err(why));
         }
         let text = self.value.save();
         // Before the write, so its own file event finds nothing new.
-        self.on_disk = text.clone();
+        let before = std::mem::replace(&mut self.on_disk, text.clone());
         lock(&self.history).seal();
         let revision = lock(&self.history).revision();
-        let path = self.path.clone();
-        let name = self.file_name();
-        self._writing = Some(cx.in_task(
-            TaskDescription::new(
-                t!("Vehicles.Task.Save", name = name).to_string(),
-                "vehicles.editor",
-                TaskDuration::Short,
-            ),
-            move |_| {
-                engine_fs::virtual_fs::write_file_atomically(&path, text.as_bytes())
+        let theirs = Arc::new(Mutex::new(None));
+        let found = theirs.clone();
+        let (expected, writing) = (before.clone(), text.clone());
+        let changed = t!("Vehicles.File.ChangedElsewhere").to_string();
+        let (answer, answered) = oneshot::channel();
+        ui_common::document_io::write(
+            cx,
+            self.path.clone(),
+            move |path| {
+                // Writes of a file run in turn, so one before this is done.
+                match engine_fs::virtual_fs::read_to_string(path) {
+                    Ok(current) if current != expected && current != writing => {
+                        *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(current);
+                        return Err(changed);
+                    }
+                    Ok(_) => {}
+                    // A file that is gone is written again.
+                    Err(_) if !engine_fs::virtual_fs::exists(path).unwrap_or(true) => {}
+                    Err(error) => return Err(error.to_string()),
+                }
+                engine_fs::virtual_fs::write_file_atomically(path, writing.as_bytes())
                     .map_err(|e| e.to_string())
             },
             move |this, written, cx| {
-                match written {
+                match &written {
                     Ok(()) => {
                         this.save_error = None;
                         // Edited meanwhile: those changes are not saved.
@@ -405,13 +434,28 @@ impl<A: Asset> Document<A> {
                         }
                     }
                     Err(error) => {
-                        tracing::error!("vehicles: {} is not saved: {error}", this.path.display());
-                        this.save_error = Some(error);
+                        // The file does not hold what was to be written.
+                        if this.on_disk == text {
+                            this.on_disk = before;
+                        }
+                        let theirs = theirs.lock().unwrap_or_else(PoisonError::into_inner).take();
+                        if theirs.is_some() {
+                            this.theirs = theirs;
+                            this.save_error = None;
+                        } else {
+                            this.save_error = Some(error.clone());
+                        }
                     }
                 }
                 cx.notify();
+                let _ = answer.send(written);
             },
-        ));
+        );
+        cx.foreground_executor().spawn(async move {
+            answered
+                .await
+                .unwrap_or_else(|_| Err("the save did not finish".to_owned()))
+        })
     }
 
     /// Throws the unsaved changes away and reads the file again.

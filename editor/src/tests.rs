@@ -317,6 +317,28 @@ fn a_change_from_elsewhere_is_taken_or_asked_about(cx: &mut TestAppContext) {
     open.settle(cx);
 }
 
+/// A change that no file event told of is found by the save itself.
+#[gpui::test]
+fn a_save_over_a_changed_file_writes_nothing_and_asks(cx: &mut TestAppContext) {
+    let (open, cx) = open(cx, 1200.0, |_| ());
+    open.settle(cx);
+    open.edit(cx, |file| file.width = 0.3);
+    let mut theirs = open.on_disk();
+    theirs["mass"] = serde_json::json!(30.0);
+    std::fs::write(&open.path, theirs.to_string()).unwrap();
+
+    click(cx, "save");
+    until(cx, "asked", |cx| cx.debug_bounds("keep-mine").is_some());
+    assert_eq!(open.on_disk(), theirs);
+    assert!(open.dirty(cx));
+
+    click(cx, "keep-mine");
+    assert_eq!(open.on_disk(), theirs, "keeping is not yet saving");
+    click(cx, "save");
+    until(cx, "saved", |cx| !open.dirty(cx));
+    assert_eq!(open.on_disk()["width"], 0.3);
+}
+
 #[gpui::test]
 fn a_newer_file_is_not_written_over(cx: &mut TestAppContext) {
     let (open, cx) = open(cx, 1200.0, |file| file["version"] = serde_json::json!(999));

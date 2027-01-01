@@ -315,6 +315,14 @@ impl Panel for WheelEditor {
         self.doc.read(cx).is_dirty()
     }
 
+    fn can_save_tab(&self, cx: &App) -> bool {
+        self.doc.read(cx).is_open()
+    }
+
+    fn save_tab(&mut self, _: &mut Window, cx: &mut App) -> ui::dock::SaveTab {
+        self.doc.update(cx, |doc, cx| doc.save_then(cx))
+    }
+
     fn panel_file_path(&self, cx: &App) -> Option<PathBuf> {
         Some(self.doc.read(cx).path().to_owned())
     }
