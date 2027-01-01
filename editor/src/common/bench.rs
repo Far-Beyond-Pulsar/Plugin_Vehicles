@@ -337,7 +337,14 @@ impl Bench {
             }
         };
         let stop = Arc::new(AtomicBool::new(false));
-        let task = cx.in_task(task_description(), move |_| work(), Self::finished);
+        let task = cx.try_in_task(
+            task_description(),
+            move |_| work(),
+            |this: &mut Self, shown, cx| match shown {
+                Ok(shown) => this.finished(shown, cx),
+                Err(_) => this.gave_up(cx),
+            },
+        );
         self.running = Some((task, stop));
     }
 
@@ -357,6 +364,15 @@ impl Bench {
         cx.notify();
     }
 
+    /// A drive ended without a result: only a newer request is driven.
+    fn gave_up(&mut self, cx: &mut Context<Self>) {
+        self.running = None;
+        if self.waiting {
+            self.start(cx);
+        }
+        cx.notify();
+    }
+
     fn mark(&mut self, test: Test, driven: &Driven) {
         let bad = driven.as_ref().is_ok_and(|d| words::is_bad(&d.run.outcome));
         if let Some(place) = Test::ALL.iter().position(|t| *t == test) {
@@ -369,7 +385,7 @@ impl Bench {
         let (setup, done) = (self.setup.clone(), self.test);
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
-        let task = cx.in_task(
+        let task = cx.try_in_task(
             task_description(),
             move |_| {
                 let mut results = Vec::new();
@@ -384,7 +400,10 @@ impl Bench {
                 }
                 results
             },
-            |this, results, cx| {
+            |this: &mut Self, results, cx| {
+                let Ok(results) = results else {
+                    return this.gave_up(cx);
+                };
                 this.running = None;
                 if this.waiting {
                     this.start(cx);
