@@ -16,7 +16,45 @@ wheel; this picture is from before it did, with boxes and cylinders.*
 **State:** young. It drives, and there are editors for vehicles, wheels and engines. Its sounds are computed stand-ins so far, and most of it has only been exercised by its tests and the one example level. The full list is under
 [What does not work yet](#what-does-not-work-yet).
 
-## Running it
+## Getting started
+
+1. Give an object a `VehicleComponent`. The rigid body, mesh, audio source, player input it is built from come with it.
+2. Pick a `.vehicle` file as **Vehicle Asset**. Five come with the plugin, in `plugins/Vehicles/examples/`.
+3. Add a child object for each wheel, named as the file says (`Wheel_FL`, ...) or carrying a `VehicleWheelComponent`.
+   Its mesh turns about the car's left-right axis. Give it no collider. A skinned mesh can name bones instead.
+4. To drive it from the keyboard or a gamepad, set the **Mapping** of its Player Input to
+   `plugins/Vehicles/input/mappings/IMC_Vehicle.inputmap`.
+
+![The VehicleComponent in the inspector](docs/images/component-inspector.png)
+
+The component has the files it uses (with optional engine and wheel files that replace the vehicle's own), the driving
+inputs (throttle, brake, steer, handbrake, clutch, automatic, engine on) and, while playing, readouts: speed, engine
+speed, gear, wheels on the ground, and forward and sideways g. **Simulation Detail** set to Simple uses a cheaper contact
+for distant or unimportant vehicles.
+
+**Scripts** set the same inputs (`set_drive`, `set_throttle`, `set_steer`, `set_handbrake`, `shift_up`, `set_gear`,
+`set_engine_on`, `reset_upright`), read per-wheel slip, load, surface and contact point, and receive the events
+`gear_changed`, `engine_started`, `engine_stalled`, `wheel_landed`, `wheel_left_ground`, `skid_started` and
+`skid_ended`. While playing, the editor's **Events** list shows them:
+
+![The Events list during play, with gear changes and input actions](docs/images/play-events.png)
+
+A vehicle, wheel or engine file saved while the game runs is used at once. A missing file, component, wheel object or
+bone is reported in the Problems panel with the object's name. Saved games keep a vehicle's engine, gear and wheel state.
+
+## What you need
+
+- [Pulsar-Native](https://github.com/Far-Beyond-Pulsar/Pulsar-Native). The plugin comes with its source (`plugins/vendor/vehicles`) and is on by default. To turn it off for a project, add `"pulsar.vehicles" = false` under `[plugins]` in the project's `Pulsar.toml`.
+- These plugins. With one disabled, so is Vehicles.
+
+| Plugin | What it does for vehicles |
+|---|---|
+| Physics | Moves the body, casts the wheel contacts, supplies the surface under each wheel. The vehicle is driven *inside* the physics steps, through `physics_api::drive` |
+| Meshes | Draws the body and the wheels |
+| Input | The player's actions (throttle, brake, steer, handbrake, shift, reset) and the mapping that ships with this plugin |
+| Audio | The engine, skids, gears and hits are told to its voices (`audio_api`); the vehicle's Audio Source sets their bus, distances, volume and pitch |
+
+## Try the example level
 
 There is no standalone program: the plugin is a library the engine loads. You run it in one of two ways, both from a
 checkout of Pulsar-Native with its submodules.
@@ -64,32 +102,6 @@ checkout; if `CARGO_TARGET_DIR` is set while it builds the game, the game is bui
 
 The packaged game was built and run on Windows: it draws the level and the car drives. Keyboard and gamepad input were
 only tried in the editor, not in the packaged game.
-
-## A car in a level
-
-1. Give an object a `VehicleComponent`. The rigid body, mesh, audio source, player input it is built from come with it.
-2. Pick a `.vehicle` file as **Vehicle Asset**. Five come with the plugin, in `plugins/Vehicles/examples/`.
-3. Add a child object for each wheel, named as the file says (`Wheel_FL`, ...) or carrying a `VehicleWheelComponent`.
-   Its mesh turns about the car's left-right axis. Give it no collider. A skinned mesh can name bones instead.
-4. To drive it from the keyboard or a gamepad, set the **Mapping** of its Player Input to
-   `plugins/Vehicles/input/mappings/IMC_Vehicle.inputmap`.
-
-![The VehicleComponent in the inspector](docs/images/component-inspector.png)
-
-The component has the files it uses (with optional engine and wheel files that replace the vehicle's own), the driving
-inputs (throttle, brake, steer, handbrake, clutch, automatic, engine on) and, while playing, readouts: speed, engine
-speed, gear, wheels on the ground, and forward and sideways g. **Simulation Detail** set to Simple uses a cheaper contact
-for distant or unimportant vehicles.
-
-**Scripts** set the same inputs (`set_drive`, `set_throttle`, `set_steer`, `set_handbrake`, `shift_up`, `set_gear`,
-`set_engine_on`, `reset_upright`), read per-wheel slip, load, surface and contact point, and receive the events
-`gear_changed`, `engine_started`, `engine_stalled`, `wheel_landed`, `wheel_left_ground`, `skid_started` and
-`skid_ended`. While playing, the editor's **Events** list shows them:
-
-![The Events list during play, with gear changes and input actions](docs/images/play-events.png)
-
-A vehicle, wheel or engine file saved while the game runs is used at once. A missing file, component, wheel object or
-bone is reported in the Problems panel with the object's name. Saved games keep a vehicle's engine, gear and wheel state.
 
 ## Help for the driver
 
@@ -215,41 +227,12 @@ there; `rolling` and `drag` are not used then.
 On a wet road, in a puddle and on ice, which the same contract tells of, it does not sink, so it only holds less: 0.7,
 0.6 and 0.12 of what it holds on that road dry. Surfaces called `water` and `ice` in a wheel file say otherwise.
 
-## What it builds on
-
-The plugin requires these plugins ([`pulsar-plugin.toml`](pulsar-plugin.toml)). With one disabled, so is this one, and
-the Extensions window says which is missing.
-
-| Plugin | What it does for vehicles |
-|---|---|
-| Physics | Moves the body, casts the wheel contacts, supplies the surface under each wheel. The vehicle is driven *inside* the physics steps, through `physics_api::drive` |
-| Meshes | Draws the body and the wheels |
-| Input | The player's actions (throttle, brake, steer, handbrake, shift, reset) and the mapping that ships with this plugin |
-| Audio | The engine, skids, gears and hits are told to its voices (`audio_api`); the vehicle's Audio Source sets their bus, distances, volume and pitch |
-
 ## Settings
 
 **Project Settings > Vehicles**: best wheel contact (cylinder or ray), simulation rate inside a physics step (240 to
 960 Hz, default 480), how many vehicles before they are stepped in parallel (default 8), the distance beyond which wheels
 are no longer turned on screen (default 200 m), and km/h or mph in the editors. Vehicles use the collision layer
 "Vehicle" if the project has a layer table with it, and the default layer otherwise.
-
-## Code
-
-| Crate | Path | What |
-|---|---|---|
-| `vehicles_sim` | `sim/` | Tires, suspension, driveline, assists and the test bench. No engine crate; a step allocates nothing and is deterministic |
-| `vehicles_assets` | `assets/` | The three file formats and the vehicle they make together. No engine crate. Also the input actions and mapping |
-| `vehicles_component` | `component/` | `VehicleComponent`, `VehicleWheelComponent`, events, and the driver physics calls before each step |
-| `vehicles_editor` | `editor/` | The vehicle, wheel and engine editors |
-| `vehicles_plugin` | `.` | The root crate: every registration, settings, and the served `plugins/Vehicles/` folder |
-
-In Pulsar-Native:
-
-```bash
-cargo test -p vehicles_sim -p vehicles_assets -p vehicles_component -p vehicles_editor -p vehicles_plugin
-cargo test -p installed_plugins --test integration vehicles
-```
 
 ## What does not work yet
 
@@ -270,3 +253,24 @@ cargo test -p installed_plugins --test integration vehicles
 ## License
 
 MPL 2.0, see [LICENSE](LICENSE).
+
+## For developers
+
+Pulsar-Native vendors this repository as a git submodule at `plugins/vendor/vehicles`. It builds only inside a Pulsar-Native checkout. The required plugins are listed in [`pulsar-plugin.toml`](pulsar-plugin.toml). The vehicle is driven inside the physics steps, through `physics_api::drive`.
+
+### Code
+
+| Crate | Path | What |
+|---|---|---|
+| `vehicles_sim` | `sim/` | Tires, suspension, driveline, assists and the test bench. No engine crate; a step allocates nothing and is deterministic |
+| `vehicles_assets` | `assets/` | The three file formats and the vehicle they make together. No engine crate. Also the input actions and mapping |
+| `vehicles_component` | `component/` | `VehicleComponent`, `VehicleWheelComponent`, events, and the driver physics calls before each step |
+| `vehicles_editor` | `editor/` | The vehicle, wheel and engine editors |
+| `vehicles_plugin` | `.` | The root crate: every registration, settings, and the served `plugins/Vehicles/` folder |
+
+In Pulsar-Native:
+
+```bash
+cargo test -p vehicles_sim -p vehicles_assets -p vehicles_component -p vehicles_editor -p vehicles_plugin
+cargo test -p installed_plugins --test integration vehicles
+```
