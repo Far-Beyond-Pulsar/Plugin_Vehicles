@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 description = "Vehicles (pulsar.vehicles): the vehicle component, and the driver that runs `vehicles_sim` inside the physics steps"
 
+[package.metadata.cargo-shear]
+# Named only by what the macros expand to.
+ignored = ["gpui", "ui_common"]
+
 [features]
 # The asset pickers of this crate's path properties.
 editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
