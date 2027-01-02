@@ -243,7 +243,7 @@ impl EngineChart {
 
     /// Where the draggable points are.
     pub(crate) fn handles(&self, cx: &App) -> Vec<(Handle, Point<Pixels>)> {
-        let file = self.doc.read(cx).value();
+        let file = self.doc.read(cx).asset();
         let car = self.car(cx);
         let plot = self.plot(file, car.as_ref());
         match (self.view, car) {
@@ -508,7 +508,7 @@ impl DragChart for EngineChart {
         if !doc.is_open() {
             return;
         }
-        let axes = self.axes(doc.value(), self.car(cx).as_ref());
+        let axes = self.axes(doc.asset(), self.car(cx).as_ref());
         if let Some(handle) = drag::nearest(self.handles(cx), at) {
             self.drag = Some(Drag { handle, axes });
             cx.notify();
@@ -520,7 +520,7 @@ impl DragChart for EngineChart {
             return;
         };
         let car = self.car(cx);
-        let file = self.doc.read(cx).value();
+        let file = self.doc.read(cx).asset();
         let plot = self.plot(file, car.as_ref());
         let (x, y) = plot.value(at);
         let round = |value: f32, to: f64| (f64::from(value) / to).round() * to;
@@ -535,7 +535,7 @@ impl DragChart for EngineChart {
         self.doc.update(cx, |doc, cx| match handle {
             Handle::Point(i) => {
                 let field = format!("chart.torque[{i}]");
-                doc.edit("Vehicles.Engine.EditTorque", field, cx, |file| {
+                doc.edit_field("Vehicles.Engine.EditTorque", field, cx, |file| {
                     let points = &mut file.torque;
                     let low = i.checked_sub(1).and_then(|i| points.get(i));
                     let low = low.map_or(0.0, |p| p[0] + APART);
@@ -547,20 +547,20 @@ impl DragChart for EngineChart {
             }
             Handle::Gentle => {
                 let label = "Vehicles.Engine.ShiftGentle";
-                doc.edit(label, "gearbox.eco_rpm", cx, |file| {
+                doc.edit_field(label, "gearbox.eco_rpm", cx, |file| {
                     file.gearbox.eco_rpm = rpm.min(file.gearbox.power_rpm).max(file.idle);
                 });
             }
             Handle::Full => {
                 let label = "Vehicles.Engine.ShiftFull";
-                doc.edit(label, "gearbox.power_rpm", cx, |file| {
+                doc.edit_field(label, "gearbox.power_rpm", cx, |file| {
                     let lowest = file.gearbox.eco_rpm;
                     file.gearbox.power_rpm = rpm.min(file.red_line).max(lowest);
                 });
             }
             Handle::Gear(i) => {
                 let field = format!("gearbox.ratios[{i}]");
-                doc.edit("Vehicles.Engine.GearRatio", field, cx, |file| {
+                doc.edit_field("Vehicles.Engine.GearRatio", field, cx, |file| {
                     let gears = &mut file.gearbox.ratios;
                     let below = i.checked_sub(1).and_then(|i| gears.get(i));
                     let high = below.map_or(50.0, |ratio| ratio - GEARS_APART);
@@ -581,7 +581,7 @@ impl DragChart for EngineChart {
     }
 
     fn paint(&self, window: &mut Window, cx: &mut App) {
-        let file = self.doc.read(cx).value().clone();
+        let file = self.doc.read(cx).asset().clone();
         match self.view {
             View::Torque => self.paint_torque(&file, window, cx),
             View::Pull => self.paint_pull(&file, window, cx),

@@ -260,7 +260,7 @@ impl Inspector {
             cx,
             |this: &mut EngineEditor, picked, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Engine.Sound", "", cx, |file| {
+                    doc.edit_field("Vehicles.Engine.Sound", "", cx, |file| {
                         let sound = file.sound.get_or_insert_with(Default::default);
                         sound.sound_asset = picked.hint;
                     });
@@ -275,7 +275,7 @@ impl Inspector {
             cx,
             |this: &mut EngineEditor, picked, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Engine.ShiftSound", "", cx, |file| {
+                    doc.edit_field("Vehicles.Engine.ShiftSound", "", cx, |file| {
                         file.gearbox.shift_asset = picked.hint;
                     });
                 });
@@ -305,7 +305,7 @@ impl Inspector {
 
     /// Makes fields for the gears the file has now.
     fn follow_gears(&mut self, doc: &Doc, window: &mut Window, cx: &mut Context<EngineEditor>) {
-        let gears = &doc.read(cx).value().gearbox;
+        let gears = &doc.read(cx).asset().gearbox;
         let (forward, back) = (gears.ratios.len(), gears.reverse.len());
         self.gears.truncate(forward);
         for i in self.gears.len()..forward {
@@ -327,7 +327,7 @@ impl EngineEditor {
     ) -> AnyElement {
         let doc = self.doc.clone();
         self.inspector.follow_gears(&doc, window, cx);
-        let file = doc.read(cx).value().clone();
+        let file = doc.read(cx).asset().clone();
         let open = doc.read(cx).is_open();
         let findings = if open { file.findings() } else { Vec::new() };
         let inspector = &self.inspector;
@@ -402,7 +402,7 @@ impl EngineEditor {
                 let chosen = chosen.first().and_then(|i| MODES.into_iter().nth(*i));
                 let Some((mode, _)) = chosen else { return };
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Engine.Shifting", "", cx, |file| {
+                    doc.edit_field("Vehicles.Engine.Shifting", "", cx, |file| {
                         file.gearbox.mode = mode;
                     });
                 });
@@ -436,7 +436,7 @@ impl EngineEditor {
             .on_click(cx.listener(|this, chosen: &Vec<usize>, _, cx| {
                 let electric = chosen.first() == Some(&1);
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Engine.Kind", "", cx, |file| {
+                    doc.edit_field("Vehicles.Engine.Kind", "", cx, |file| {
                         file.kind = if electric {
                             EngineKind::Electric
                         } else {
@@ -462,7 +462,7 @@ impl EngineEditor {
                     .disabled(!open || gears >= MOST_GEARS)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.doc.update(cx, |doc, cx| {
-                            doc.edit("Vehicles.Engine.AddGear", "", cx, |file| {
+                            doc.edit_field("Vehicles.Engine.AddGear", "", cx, |file| {
                                 let gears = &mut file.gearbox.ratios;
                                 // As far above the top gear as that is above
                                 // the one before.
@@ -484,7 +484,7 @@ impl EngineEditor {
                     .disabled(!open || gears < 2)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.doc.update(cx, |doc, cx| {
-                            doc.edit("Vehicles.Engine.RemoveGear", "", cx, |file| {
+                            doc.edit_field("Vehicles.Engine.RemoveGear", "", cx, |file| {
                                 file.gearbox.ratios.pop();
                             });
                         });

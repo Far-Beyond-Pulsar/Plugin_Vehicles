@@ -448,7 +448,7 @@ impl Name {
         cx: &mut Context<VehicleEditor>,
     ) -> Self {
         let get: ReadText = Rc::new(get);
-        let value = get(doc.read(cx).value()).unwrap_or_default();
+        let value = get(doc.read(cx).asset()).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
         let (doc, set) = (doc.clone(), Rc::new(set));
         let _change = cx.subscribe(&input, move |_, input, event: &InputEvent, cx| {
@@ -456,7 +456,7 @@ impl Name {
                 let text = input.read(cx).value().to_string();
                 let set = set.clone();
                 doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Vehicle.Rename", field.clone(), cx, |file| {
+                    doc.edit_field("Vehicles.Vehicle.Rename", field.clone(), cx, |file| {
                         set(file, text);
                     });
                 });
@@ -471,7 +471,7 @@ impl Name {
 
     fn element(&self, doc: &Doc, window: &mut Window, cx: &mut App) -> AnyElement {
         let read = doc.read(cx);
-        let (open, value) = (read.is_open(), (self.get)(read.value()).unwrap_or_default());
+        let (open, value) = (read.is_open(), (self.get)(read.asset()).unwrap_or_default());
         let focused = self.input.focus_handle(cx).contains_focused(window, cx);
         if !focused && self.input.read(cx).value().as_ref() != value {
             self.input
@@ -518,7 +518,7 @@ fn wheel_names(
     );
     // Asked once: an emptied field holds neither, and what is typed next belongs where the
     // old name was.
-    let bone = place(doc.read(cx).value(), a, w)
+    let bone = place(doc.read(cx).asset(), a, w)
         .and_then(|p| p.part.as_ref())
         .is_some_and(|p| p.bone.is_some());
     let part = Name::new(
@@ -618,7 +618,7 @@ impl Inspector {
             cx,
             |this: &mut VehicleEditor, picked, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Vehicle.Engine", "", cx, |file| {
+                    doc.edit_field("Vehicles.Vehicle.Engine", "", cx, |file| {
                         file.engine = Some(picked);
                     });
                 });
@@ -632,7 +632,7 @@ impl Inspector {
             cx,
             |this: &mut VehicleEditor, picked, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Vehicle.Mesh", "", cx, |file| {
+                    doc.edit_field("Vehicles.Vehicle.Mesh", "", cx, |file| {
                         file.mesh = Some(picked);
                     });
                 });
@@ -646,7 +646,7 @@ impl Inspector {
             cx,
             |this: &mut VehicleEditor, picked, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Vehicle.Impact", "", cx, |file| {
+                    doc.edit_field("Vehicles.Vehicle.Impact", "", cx, |file| {
                         file.impact_asset = picked.hint;
                     });
                 });
@@ -661,7 +661,7 @@ impl Inspector {
             |this: &mut VehicleEditor, picked, cx| {
                 let axle = this.plan.read(cx).axle;
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Vehicle.Wheel", "", cx, |file| {
+                    doc.edit_field("Vehicles.Vehicle.Wheel", "", cx, |file| {
                         // The last axle may have been removed since it was picked.
                         let axle = axle.min(file.axles.len().saturating_sub(1));
                         if let Some(axle) = file.axles.get_mut(axle) {
@@ -709,7 +709,7 @@ impl Inspector {
         window: &mut Window,
         cx: &mut Context<VehicleEditor>,
     ) {
-        let built = Built::of(doc.read(cx).value(), axle);
+        let built = Built::of(doc.read(cx).asset(), axle);
         if self.built.as_ref() == Some(&built) {
             return;
         }
@@ -783,7 +783,7 @@ fn change(
         .on_click(cx.listener(move |this, _, _, cx| {
             let act = act.clone();
             this.doc.update(cx, |doc, cx| {
-                doc.edit(label, "", cx, |file| act(file));
+                doc.edit_field(label, "", cx, |file| act(file));
             });
         }))
         .into_any_element()
@@ -841,7 +841,7 @@ impl VehicleEditor {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let doc = self.doc.clone();
-        let file = doc.read(cx).value().clone();
+        let file = doc.read(cx).asset().clone();
         let open = doc.read(cx).is_open();
         let a = self
             .plan
@@ -943,7 +943,7 @@ impl VehicleEditor {
                 cx,
                 move |this, i, cx| {
                     this.doc.update(cx, |doc, cx| {
-                        doc.edit("Vehicles.Vehicle.Driven", "", cx, |file| {
+                        doc.edit_field("Vehicles.Vehicle.Driven", "", cx, |file| {
                             if let Some(axle) = file.axles.get_mut(a) {
                                 axle.driven = i == 0;
                             }
@@ -973,7 +973,7 @@ impl VehicleEditor {
                         DifferentialKind::Locked,
                     ];
                     this.doc.update(cx, |doc, cx| {
-                        doc.edit("Vehicles.Vehicle.Differential", "", cx, |file| {
+                        doc.edit_field("Vehicles.Vehicle.Differential", "", cx, |file| {
                             if let Some(axle) = file.axles.get_mut(a) {
                                 axle.differential.kind = kind[i.min(2)].clone();
                             }
@@ -1064,7 +1064,7 @@ impl VehicleEditor {
                 .label(t!(label).to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.doc.update(cx, |doc, cx| {
-                        doc.edit(label, "", cx, |file| {
+                        doc.edit_field(label, "", cx, |file| {
                             let brakes = &mut file.brakes;
                             let flag = match k {
                                 0 => &mut brakes.abs,
@@ -1144,7 +1144,7 @@ impl VehicleEditor {
                 move |this, k, cx| {
                     let kinds = [ShapeKind::Box, ShapeKind::Sphere, ShapeKind::Capsule];
                     this.doc.update(cx, |doc, cx| {
-                        doc.edit("Vehicles.Vehicle.Shape", "", cx, |file| {
+                        doc.edit_field("Vehicles.Vehicle.Shape", "", cx, |file| {
                             if let Some(shape) = file.shapes.get_mut(i) {
                                 shape.kind = kinds[k.min(2)].clone();
                             }

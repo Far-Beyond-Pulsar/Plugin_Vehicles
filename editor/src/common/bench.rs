@@ -171,7 +171,7 @@ pub struct Bench {
     /// The run of "before" that is shown is not of what is asked for now.
     before_is_old: bool,
     /// Which reading of the file "before" is.
-    loads: usize,
+    loads: u64,
 }
 
 impl EventEmitter<BenchEvent> for Bench {}
@@ -226,7 +226,7 @@ impl Bench {
         if !doc.is_open() {
             return;
         }
-        let (text, loads) = (doc.value().save(), doc.loads());
+        let (text, loads) = (vehicles_assets::Document::save(doc.asset()), doc.loads());
         if std::mem::replace(&mut self.loads, loads) == loads {
             self.edited(text, cx);
         } else {

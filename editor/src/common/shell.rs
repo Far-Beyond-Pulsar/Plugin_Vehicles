@@ -11,6 +11,7 @@ use gpui::{
     Pixels, StatefulInteractiveElement as _, Styled as _, canvas, div, px,
 };
 use ui::{ActiveTheme as _, h_flex, v_flex};
+use ui_common::chrome;
 
 /// Narrower than this, the inspector lies under the rest.
 const ONE_COLUMN: f32 = 640.0;
@@ -27,7 +28,7 @@ pub struct Shell {
     pub centre: AnyElement,
     pub bench: AnyElement,
     pub inspector: AnyElement,
-    pub status: AnyElement,
+    pub status: Option<AnyElement>,
 }
 
 impl Shell {
@@ -80,20 +81,12 @@ impl Shell {
         v_flex()
             .size_full()
             .child(
-                h_flex()
-                    .w_full()
-                    .flex_none()
-                    .flex_wrap()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(border)
-                    .child(self.toolbar),
+                // In a narrow pane the controls wrap.
+                chrome::toolbar(cx).flex_wrap().child(self.toolbar),
             )
             .children(self.banners)
             .child(body)
-            .child(self.status)
+            .children(self.status)
             .child(
                 canvas(
                     move |bounds, window, _| {
