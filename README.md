@@ -45,7 +45,7 @@ bone is reported in the Problems panel with the object's name. Saved games keep 
 ## What you need
 
 - [Pulsar-Native](https://github.com/Far-Beyond-Pulsar/Pulsar-Native). The plugin comes with its source (`plugins/vendor/vehicles`) and is on by default. To turn it off for a project, add `"pulsar.vehicles" = false` under `[plugins]` in the project's `Pulsar.toml`.
-- These plugins. With one disabled, so is Vehicles.
+- These plugins. With one disabled, so is Vehicles, and the Extensions window says which is missing.
 
 | Plugin | What it does for vehicles |
 |---|---|
@@ -250,10 +250,6 @@ are no longer turned on screen (default 200 m), and km/h or mph in the editors. 
   Gamepad driving, the other four vehicles, bone wheels, trailers and saved games were not tried by hand.
 - **Vehicles in a world on several servers** were not tried: one that drives from one server's part to the next.
 
-## License
-
-MPL 2.0, see [LICENSE](LICENSE).
-
 ## For developers
 
 Pulsar-Native vendors this repository as a git submodule at `plugins/vendor/vehicles`. It builds only inside a Pulsar-Native checkout. The required plugins are listed in [`pulsar-plugin.toml`](pulsar-plugin.toml). The vehicle is driven inside the physics steps, through `physics_api::drive`.
@@ -274,3 +270,7 @@ In Pulsar-Native:
 cargo test -p vehicles_sim -p vehicles_assets -p vehicles_component -p vehicles_editor -p vehicles_plugin
 cargo test -p installed_plugins --test integration vehicles
 ```
+
+## License
+
+MPL 2.0, see [LICENSE](LICENSE).
