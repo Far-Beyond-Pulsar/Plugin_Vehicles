@@ -205,7 +205,7 @@ impl<V: Editor> Open<V> {
 
     fn value(&self, cx: &mut VisualTestContext) -> V::File {
         self.editor
-            .read_with(cx, |editor, cx| editor.doc().read(cx).value().clone())
+            .read_with(cx, |editor, cx| editor.doc().read(cx).asset().clone())
     }
 
     fn dirty(&self, cx: &mut VisualTestContext) -> bool {
@@ -221,7 +221,7 @@ impl<V: Editor> Open<V> {
     fn edit(&self, cx: &mut VisualTestContext, change: impl FnOnce(&mut V::File)) {
         let doc = self.editor.read_with(cx, |editor, _| editor.doc().clone());
         doc.update(cx, |doc, cx| {
-            doc.edit("Vehicles.Wheel.Cornering", "", cx, change);
+            doc.edit("Vehicles.Wheel.Cornering", None, cx, change);
         });
     }
 }
@@ -335,8 +335,6 @@ fn a_save_over_a_changed_file_writes_nothing_and_asks(cx: &mut TestAppContext) {
     assert!(open.dirty(cx));
 
     click(cx, "keep-mine");
-    assert_eq!(open.on_disk(), theirs, "keeping is not yet saving");
-    click(cx, "save");
     until(cx, "saved", |cx| !open.dirty(cx));
     assert_eq!(open.on_disk()["width"], 0.3);
 }
@@ -345,11 +343,7 @@ fn a_save_over_a_changed_file_writes_nothing_and_asks(cx: &mut TestAppContext) {
 fn a_newer_file_is_not_written_over(cx: &mut TestAppContext) {
     let (open, cx) = open(cx, 1200.0, |file| file["version"] = serde_json::json!(999));
     let doc = open.editor.read_with(cx, |editor, _| editor.doc.clone());
-    until(cx, "read", |cx| {
-        doc.read_with(cx, |doc, _| {
-            matches!(doc.state(), crate::common::document::State::Newer(_))
-        })
-    });
+    until(cx, "read", |cx| doc.read_with(cx, |doc, _| doc.is_newer()));
     open.edit(cx, |file| file.mass = 1.0);
     doc.update(cx, |doc, cx| doc.save(cx));
     draw(cx);

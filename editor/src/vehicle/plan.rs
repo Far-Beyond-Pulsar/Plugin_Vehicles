@@ -265,7 +265,7 @@ impl PlanChart {
     /// Where the draggable points are. A wheel comes before what lies under
     /// it.
     pub(crate) fn handles(&self, cx: &App) -> Vec<(Handle, Point<Pixels>)> {
-        let file = self.doc.read(cx).value();
+        let file = self.doc.read(cx).asset();
         let frame = self.frame(file);
         let wheels = file.axles.iter().enumerate().flat_map(|(axle, data)| {
             (0..data.wheels.len()).map(move |wheel| What::Wheel { axle, wheel })
@@ -308,7 +308,7 @@ impl DragChart for PlanChart {
         let Some((_, there)) = handles.into_iter().find(|(h, _)| *h == handle) else {
             return;
         };
-        let frame = self.frame(self.doc.read(cx).value());
+        let frame = self.frame(self.doc.read(cx).asset());
         self.drag = Some(Drag {
             handle,
             frame,
@@ -326,12 +326,12 @@ impl DragChart for PlanChart {
         let (handle, frame, at) = (drag.handle, drag.frame, at + drag.off);
         let mirror = self.mirror;
         self.doc.update(cx, |doc, cx| {
-            let Some(place) = place_of(doc.value(), handle.what) else {
+            let Some(place) = place_of(doc.asset(), handle.what) else {
                 return;
             };
             let to = frame.moved(place, at, handle.side);
             if to != place {
-                doc.edit("Vehicles.Vehicle.Move", "drag", cx, |file| {
+                doc.edit_field("Vehicles.Vehicle.Move", "drag", cx, |file| {
                     put(file, handle.what, to, handle.side, mirror);
                 });
             }
@@ -350,7 +350,7 @@ impl DragChart for PlanChart {
         let (ink, muted, faint) = (theme.foreground, theme.muted_foreground, theme.border);
         let (picked, mass, seat) = (theme.info, theme.warning, theme.success);
         let back = theme.background;
-        let file = self.doc.read(cx).value().clone();
+        let file = self.doc.read(cx).asset().clone();
         let frame = self.frame(&file);
         let bounds = self.bounds.get();
 
