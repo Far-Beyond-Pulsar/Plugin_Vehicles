@@ -108,7 +108,7 @@ offer!(
 /// Make the events known, so a script can listen before the first happens.
 pub fn register(hub: &EventHub) {
     for event in EVENTS {
-        if let Err(error) = hub.register(event.descriptor(), EventCategory::Physics) {
+        if let Err(error) = hub.register(event.descriptor(), EventCategory::Simulation) {
             tracing::warn!(event = event.name, %error, "a vehicle event could not be registered");
         }
     }
