@@ -1,6 +1,8 @@
 //! The editors without a window on a screen: a file is opened, edited, undone
 //! and saved, and the test is driven again each time.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
