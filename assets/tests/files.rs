@@ -1,5 +1,7 @@
 //! Reading and writing the files, and the examples.
 
+#![expect(clippy::disallowed_methods)]
+
 mod common;
 
 use common::*;

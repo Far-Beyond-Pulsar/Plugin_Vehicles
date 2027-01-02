@@ -111,7 +111,7 @@ impl<A: Asset> NumberField<A> {
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> Self {
-        let value = (spec.get)(doc.read(cx).value()).unwrap_or_default();
+        let value = (spec.get)(doc.read(cx).asset()).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(spec.text(value)));
         let put = {
             let (doc, spec) = (doc.clone(), spec.clone());
@@ -119,10 +119,10 @@ impl<A: Asset> NumberField<A> {
                 // Typed in another unit, 205 mm is 0.205 m and no more digits.
                 let value = (value.clamp(spec.min, spec.max) * 1.0e6).round() / 1.0e6;
                 doc.update(cx, |doc, cx| {
-                    let now = (spec.get)(doc.value());
+                    let now = (spec.get)(doc.asset());
                     if now.is_some_and(|now| spec.text(now) != spec.text(value)) {
                         let set = spec.set.clone();
-                        doc.edit(spec.step_label, spec.field.clone(), cx, |file| {
+                        doc.edit_field(spec.step_label, spec.field.clone(), cx, |file| {
                             set(file, value)
                         });
                     }
@@ -156,12 +156,12 @@ impl<A: Asset> NumberField<A> {
                     StepAction::Increment => by,
                     StepAction::Decrement => -by,
                 };
-                let Some(now) = get(read.read(cx).value()) else {
+                let Some(now) = get(read.read(cx).asset()) else {
                     return;
                 };
                 put(now + by, cx);
                 // The input has the focus, so drawing leaves its text alone.
-                let shown = get(read.read(cx).value()).unwrap_or(now);
+                let shown = get(read.read(cx).asset()).unwrap_or(now);
                 let text = format!("{}", (shown * scale * 1.0e4).round() / 1.0e4);
                 input.update(cx, |input, cx| input.set_value_silent(text, window, cx));
             },
@@ -208,7 +208,7 @@ impl<A: Asset> NumberField<A> {
         cx: &mut App,
     ) -> AnyElement {
         let read = doc.read(cx);
-        let (open, value) = (read.is_open(), (self.spec.get)(read.value()));
+        let (open, value) = (read.is_open(), (self.spec.get)(read.asset()));
         if let Some(value) = value {
             self.follow(value, window, cx);
         }
@@ -290,7 +290,7 @@ pub fn rows<A: Asset>(
 ) -> Vec<AnyElement> {
     let mut rows = Vec::new();
     for field in fields {
-        if !field.is_in(doc.read(cx).value()) {
+        if !field.is_in(doc.read(cx).asset()) {
             continue;
         }
         rows.push(field.row(doc, pointed == Some(field.field()), window, cx));

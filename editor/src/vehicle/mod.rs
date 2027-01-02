@@ -25,6 +25,7 @@ use ui::menu::{DropdownMenu as _, PopupMenuItem};
 use ui::{
     ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
 };
+use ui_asset_editor::toolbar::{document_controls, file_banners, status_tag};
 use ui_common::in_task::InTask as _;
 use vehicles_assets::{
     Document as _, Files as _, Finding, Reference, VehicleFile, WheelFile, validate_vehicle,
@@ -33,7 +34,7 @@ use vehicles_sim::bench::Outcome;
 
 use crate::common::bench::{Bench, BenchEvent, Drive, Part, Try};
 use crate::common::chrome;
-use crate::common::document::Document;
+use crate::common::document::{self, Document};
 use crate::common::project::{self, OrExample, Project};
 use crate::common::shell::{Shell, Width};
 use crate::common::viewport::{Look, Prop, Stage, Viewport};
@@ -211,7 +212,7 @@ impl VehicleEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let relative = Project::relative(root.as_deref(), &path);
-        let doc = cx.new(|cx| Document::open(path.clone(), undo, cx));
+        let doc = cx.new(|cx| crate::common::document::open(path.clone(), undo, cx));
         let bench = cx.new(|_| Bench::new(Part::Vehicle, relative.clone(), tries));
         let plan = cx.new(|cx| PlanChart::new(doc.clone(), cx));
         let viewport = cx.new(|cx| Viewport::new(origin, root.clone(), &relative, cx));
@@ -267,7 +268,7 @@ impl VehicleEditor {
     }
 
     fn show_stage(&mut self, cx: &mut Context<Self>) {
-        let stage = stage(self.doc.read(cx).value(), &self.checked);
+        let stage = stage(self.doc.read(cx).asset(), &self.checked);
         self.viewport.update(cx, |view, cx| view.show(stage, cx));
     }
 
@@ -276,7 +277,7 @@ impl VehicleEditor {
         if !self.doc.read(cx).is_open() {
             return;
         }
-        let (file, project) = (self.doc.read(cx).value().clone(), self.project.clone());
+        let (file, project) = (self.doc.read(cx).asset().clone(), self.project.clone());
         self._checking = Some(cx.in_task(
             TaskDescription::new(
                 t!("Vehicles.Task.Check").to_string(),
@@ -344,7 +345,7 @@ impl VehicleEditor {
             .w_full()
             .flex_wrap()
             .gap_2()
-            .child(chrome::file_buttons(&self.doc, &self.confirm, cx))
+            .child(document_controls("vehicles", &self.doc, &self.confirm, cx))
             .child(
                 ButtonGroup::new("views")
                     .outline()
@@ -374,6 +375,7 @@ impl VehicleEditor {
             )
             .child(div().flex_1())
             .child(templates)
+            .child(status_tag(&self.doc, cx))
     }
 
     fn centre(&self, cx: &App) -> gpui::AnyElement {
@@ -383,7 +385,7 @@ impl VehicleEditor {
         };
         // What the fields say about their own values is under them.
         let alone = if self.doc.read(cx).is_open() {
-            self.doc.read(cx).value().validate()
+            self.doc.read(cx).asset().validate()
         } else {
             Vec::new()
         };
@@ -417,7 +419,7 @@ pub(crate) fn start_from(
     i: usize,
     cx: &mut Context<Document<VehicleFile>>,
 ) {
-    doc.edit("Vehicles.Vehicle.StartFrom", "", cx, |file| {
+    doc.edit_field("Vehicles.Vehicle.StartFrom", "", cx, |file| {
         let mut new = templates::make(i);
         new.id.clone_from(&file.id);
         new.extra.clone_from(&file.extra);
@@ -440,7 +442,7 @@ impl Panel for VehicleEditor {
     }
 
     fn tab_name(&self, cx: &App) -> Option<SharedString> {
-        Some(self.doc.read(cx).file_name().into())
+        Some(document::tab_name(self.doc.read(cx)))
     }
 
     fn tab_icon(&self, _: &App) -> Option<IconName> {
@@ -460,11 +462,11 @@ impl Panel for VehicleEditor {
     }
 
     fn panel_file_path(&self, cx: &App) -> Option<PathBuf> {
-        Some(self.doc.read(cx).path().to_owned())
+        self.doc.read(cx).path().map(PathBuf::from)
     }
 
     fn title(&self, _: &Window, cx: &App) -> gpui::AnyElement {
-        SharedString::from(self.doc.read(cx).file_name()).into_any_element()
+        document::tab_name(self.doc.read(cx)).into_any_element()
     }
 
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut App) {
@@ -477,13 +479,16 @@ impl Panel for VehicleEditor {
 
 impl Render for VehicleEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.doc.read(cx).is_loading() {
+            return ui_common::document_io::loading_view(cx);
+        }
         let shell = Shell {
             toolbar: self.toolbar(cx).into_any_element(),
-            banners: chrome::banners(&self.doc, cx),
+            banners: file_banners("vehicles", &self.doc, cx),
             centre: self.centre(cx),
             bench: self.bench.clone().into_any_element(),
             inspector: self.inspector_element(window, cx),
-            status: chrome::status_bar(&self.doc, cx).into_any_element(),
+            status: chrome::status_bar(&self.doc, cx),
         };
         let (background, foreground) = (cx.theme().background, cx.theme().foreground);
         let content = shell
@@ -501,6 +506,6 @@ impl Render for VehicleEditor {
                     cx.stop_propagation();
                 }
             }));
-        self.confirm.wrap(content)
+        self.confirm.wrap(content).into_any_element()
     }
 }

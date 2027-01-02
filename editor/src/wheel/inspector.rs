@@ -193,7 +193,7 @@ impl Inspector {
             cx,
             |this: &mut WheelEditor, reference, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Wheel.Mesh", "", cx, |file| {
+                    doc.edit_field("Vehicles.Wheel.Mesh", "", cx, |file| {
                         file.mesh = Some(reference);
                     });
                 });
@@ -207,7 +207,7 @@ impl Inspector {
             cx,
             |this: &mut WheelEditor, reference: Reference, cx| {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Wheel.Skid", "", cx, |file| {
+                    doc.edit_field("Vehicles.Wheel.Skid", "", cx, |file| {
                         file.tire.skid_asset = reference.hint;
                     });
                 });
@@ -238,7 +238,7 @@ impl Inspector {
 
     /// Makes fields for the surfaces the file has now.
     fn follow_surfaces(&mut self, doc: &Doc, window: &mut Window, cx: &mut Context<WheelEditor>) {
-        let names: Vec<String> = doc.read(cx).value().surfaces.keys().cloned().collect();
+        let names: Vec<String> = doc.read(cx).asset().surfaces.keys().cloned().collect();
         self.surfaces.retain(|row| names.contains(&row.name));
         for (i, name) in names.iter().enumerate() {
             if self.surfaces.get(i).is_some_and(|row| row.name == *name) {
@@ -293,7 +293,7 @@ impl WheelEditor {
     ) -> AnyElement {
         let doc = self.doc.clone();
         self.inspector.follow_surfaces(&doc, window, cx);
-        let file = doc.read(cx).value().clone();
+        let file = doc.read(cx).asset().clone();
         let open = doc.read(cx).is_open();
         let findings = if open { file.findings() } else { Vec::new() };
         let inspector = &self.inspector;
@@ -355,7 +355,7 @@ impl WheelEditor {
             .on_click(cx.listener(|this, chosen: &Vec<usize>, _, cx| {
                 let ray = chosen.first() == Some(&1);
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Wheel.Contact", "", cx, |file| {
+                    doc.edit_field("Vehicles.Wheel.Contact", "", cx, |file| {
                         file.contact = if ray { Contact::Ray } else { Contact::Cylinder };
                     });
                 });
@@ -491,7 +491,7 @@ impl WheelEditor {
         let was_shown = from.is_some() && self.chart.read(cx).surface == from;
         let next = to.clone();
         self.doc.update(cx, |doc, cx| {
-            doc.edit("Vehicles.Surface.Title", "", cx, |file| {
+            doc.edit_field("Vehicles.Surface.Title", "", cx, |file| {
                 let data = from.and_then(|name| file.surfaces.remove(&name));
                 if let Some(name) = to {
                     file.surfaces.insert(name, data.unwrap_or_default());

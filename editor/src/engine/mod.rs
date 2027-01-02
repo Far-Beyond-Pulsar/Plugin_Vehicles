@@ -20,12 +20,13 @@ use ui::dock::{Panel, PanelEvent};
 use ui::{
     ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, h_flex, v_flex,
 };
+use ui_asset_editor::toolbar::{document_controls, file_banners, status_tag};
 use vehicles_assets::EngineFile;
 use vehicles_sim::bench::Outcome;
 
 use crate::common::bench::{Bench, BenchEvent, Drive, Part, Try};
 use crate::common::chrome;
-use crate::common::document::{Asset as _, Document};
+use crate::common::document::{self, Asset as _, Document};
 use crate::common::project::{self, Project};
 use crate::common::shell::{Shell, Width};
 
@@ -85,7 +86,7 @@ impl EngineEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let relative = Project::relative(root.as_deref(), &path);
-        let doc = cx.new(|cx| Document::open(path.clone(), undo, cx));
+        let doc = cx.new(|cx| crate::common::document::open(path.clone(), undo, cx));
         let bench = cx.new(|_| Bench::new(Part::Engine, relative, tries));
         let chart = cx.new(|cx| EngineChart::new(doc.clone(), bench.clone(), cx));
         let on_edit = cx.observe(&doc, |this, doc, cx| {
@@ -129,12 +130,12 @@ impl EngineEditor {
     }
 
     fn ask_points(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let points = self.doc.read(cx).value().torque.clone();
+        let points = self.doc.read(cx).asset().torque.clone();
         let card = cx.new(|cx| PointsCard::new(&points, window, cx));
         let done = cx.subscribe_in(&card, window, |this, _, event, window, cx| {
             if let PointsEvent::Replaced(points) = event {
                 this.doc.update(cx, |doc, cx| {
-                    doc.edit("Vehicles.Engine.EditTorque", "", cx, |file| {
+                    doc.edit_field("Vehicles.Engine.EditTorque", "", cx, |file| {
                         file.torque.clone_from(points);
                     });
                 });
@@ -168,7 +169,7 @@ impl EngineEditor {
             .w_full()
             .flex_wrap()
             .gap_2()
-            .child(chrome::file_buttons(&self.doc, &self.confirm, cx))
+            .child(document_controls("vehicles", &self.doc, &self.confirm, cx))
             .child(
                 ButtonGroup::new("views")
                     .outline()
@@ -183,12 +184,13 @@ impl EngineEditor {
             .children(paste)
             .child(div().flex_1())
             .child(chrome::car_menu(&self.bench, cx))
+            .child(status_tag(&self.doc, cx))
     }
 
     fn centre(&self, cx: &App) -> gpui::AnyElement {
         let doc = self.doc.read(cx);
         let findings = if doc.is_open() {
-            doc.value().findings()
+            doc.asset().findings()
         } else {
             Vec::new()
         };
@@ -219,7 +221,7 @@ impl Panel for EngineEditor {
     }
 
     fn tab_name(&self, cx: &App) -> Option<SharedString> {
-        Some(self.doc.read(cx).file_name().into())
+        Some(document::tab_name(self.doc.read(cx)))
     }
 
     fn tab_icon(&self, _: &App) -> Option<IconName> {
@@ -239,23 +241,26 @@ impl Panel for EngineEditor {
     }
 
     fn panel_file_path(&self, cx: &App) -> Option<PathBuf> {
-        Some(self.doc.read(cx).path().to_owned())
+        self.doc.read(cx).path().map(PathBuf::from)
     }
 
     fn title(&self, _: &Window, cx: &App) -> gpui::AnyElement {
-        SharedString::from(self.doc.read(cx).file_name()).into_any_element()
+        document::tab_name(self.doc.read(cx)).into_any_element()
     }
 }
 
 impl Render for EngineEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.doc.read(cx).is_loading() {
+            return ui_common::document_io::loading_view(cx);
+        }
         let shell = Shell {
             toolbar: self.toolbar(cx).into_any_element(),
-            banners: chrome::banners(&self.doc, cx),
+            banners: file_banners("vehicles", &self.doc, cx),
             centre: self.centre(cx),
             bench: self.bench.clone().into_any_element(),
             inspector: self.inspector_element(window, cx),
-            status: chrome::status_bar(&self.doc, cx).into_any_element(),
+            status: chrome::status_bar(&self.doc, cx),
         };
         let (background, foreground) = (cx.theme().background, cx.theme().foreground);
         let content = shell
@@ -273,6 +278,6 @@ impl Render for EngineEditor {
                     cx.stop_propagation();
                 }
             }));
-        self.confirm.wrap(content)
+        self.confirm.wrap(content).into_any_element()
     }
 }

@@ -191,7 +191,7 @@ impl GripChart {
 
     /// Where the two draggable points are.
     pub(crate) fn handles(&self, cx: &App) -> [(Handle, Point<Pixels>); 2] {
-        let file = self.doc.read(cx).value();
+        let file = self.doc.read(cx).asset();
         let (plot, tire) = (self.plot(file), tire_of(file, None));
         let peak = match self.way {
             Way::Cornering => tire.peak_angle.to_degrees(),
@@ -222,7 +222,7 @@ impl DragChart for GripChart {
         if !doc.is_open() {
             return;
         }
-        let axes = axes(doc.value(), self.way);
+        let axes = axes(doc.asset(), self.way);
         if let Some(handle) = drag::nearest(self.handles(cx), at) {
             self.drag = Some(Drag { handle, axes });
             cx.notify();
@@ -232,7 +232,7 @@ impl DragChart for GripChart {
     fn pull(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(drag) = &self.drag else { return };
         let (handle, way) = (drag.handle, self.way);
-        let file = self.doc.read(cx).value();
+        let file = self.doc.read(cx).asset();
         let plot = self.plot(file);
         let (x, grip) = plot.value(at);
         let tire = tire_of(file, None);
@@ -240,7 +240,7 @@ impl DragChart for GripChart {
         self.doc.update(cx, |doc, cx| match handle {
             Handle::Peak => {
                 let field = format!("chart.peak.{}", way.index());
-                doc.edit("Vehicles.Wheel.EditPeak", field, cx, |file| {
+                doc.edit_field("Vehicles.Wheel.EditPeak", field, cx, |file| {
                     // Past the peak there must be room to slide in.
                     let x = x.clamp(plot.x.to * 0.04, plot.x.to * 0.8);
                     match way {
@@ -252,7 +252,7 @@ impl DragChart for GripChart {
             }
             Handle::Sliding => {
                 let slide = slide_for(&tire, way, plot.x.to, grip);
-                doc.edit("Vehicles.Wheel.EditSlide", "chart.slide", cx, |file| {
+                doc.edit_field("Vehicles.Wheel.EditSlide", "chart.slide", cx, |file| {
                     file.tire.slide = slide;
                 });
             }
@@ -271,7 +271,7 @@ impl DragChart for GripChart {
         let (own, other) = (theme.info, theme.warning);
         let (foreground, muted, back) =
             (theme.foreground, theme.muted_foreground, theme.background);
-        let file = self.doc.read(cx).value().clone();
+        let file = self.doc.read(cx).asset().clone();
         let tire = tire_of(&file, self.surface.as_deref());
         let (plot, way) = (self.plot(&file), self.way);
         let along = match way {

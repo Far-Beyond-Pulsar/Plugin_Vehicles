@@ -5,20 +5,27 @@ Vehicles.File.Save: Save
 Vehicles.File.SaveTip: Save the file (Ctrl+S)
 Vehicles.File.Undo: Undo
 Vehicles.File.Redo: Redo
-Vehicles.File.Revert: Revert
 Vehicles.File.RevertTip: Go back to the saved file
 Vehicles.File.Unreadable: "This file cannot be read, and it is not written over: %{why}"
 Vehicles.File.ChangedElsewhere: This file was changed outside this editor, and you have unsaved changes.
 Vehicles.File.KeepMine: Keep mine
 Vehicles.File.LoadTheirs: Load the new file
 Vehicles.File.NotSaved: "The file is not saved: %{why}"
-Vehicles.Status.Loading: Opening
+Vehicles.File.New: "New file"
+Vehicles.File.UndoNamed: "Undo %{name}"
+Vehicles.File.RedoNamed: "Redo %{name}"
+Vehicles.File.StartOver: "Start over"
+Vehicles.File.Repaired: "Repaired while loading: %{notes}"
+Vehicles.File.Dismiss: "Dismiss"
+Vehicles.File.CancelSave: "Cancel"
 Vehicles.Status.ReadOnly: Read only
 Vehicles.Status.Unsaved: Unsaved changes
 Vehicles.Status.Saved: Saved
+Vehicles.Status.SaveFailed: "Save failed"
+Vehicles.Status.NotOnDisk: "Not on disk"
+Vehicles.Status.Reloaded: "Reloaded"
 Vehicles.Status.Finding: 1 value to look at
 Vehicles.Status.Findings: "%{count} values to look at"
-Vehicles.Task.Read: "Read %{name}"
 Vehicles.Task.Save: "Save %{name}"
 Vehicles.Task.Name: "Look up %{name}"
 Vehicles.Task.Project: Look for vehicles and physics materials
