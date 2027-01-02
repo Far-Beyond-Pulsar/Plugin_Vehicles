@@ -2,6 +2,9 @@
 name = "vehicles_plugin"
 version = "0.1.0"
 edition = "2024"
+authors = ["Far Beyond Pulsar"]
+license = "MPL-2.0"
+repository = "https://github.com/Far-Beyond-Pulsar/Plugin_Vehicles"
 publish = false
 description = "Vehicles (`pulsar.vehicles`): the plugin's root crate, the one place it registers everything it contributes"
 
